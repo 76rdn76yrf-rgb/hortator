@@ -3083,6 +3083,17 @@ static void draw_dpx_bridge(void)
         char cell[8];
         int32_t barv = dpx_cell_bar(i);
         dpx_cell_text(cell, sizeof cell, i);
+        if (barv >= 0) {                                /* a bar page (VELO/GATE/CC A/B/C): the cell itself is
+                                                         * always the plain background, the bar (not the cell's
+                                                         * active/cursor state) is what's dark, and grows with the
+                                                         * value -- the STEPS-page active/cursor colouring the lines
+                                                         * above compute inverts that (2026-12-15, the author found
+                                                         * the first version backwards: a low value drew a mostly-
+                                                         * dark cell with a light notch, instead of a mostly-empty
+                                                         * one with a short dark bar) */
+            bg = C_BG;
+            ink = C_INK;
+        }
         cv_begin(w, h, bg);
         cv_rect(0, 0, (int32_t)w, 1, C_INK);               /* a thin frame on every cell (2026-12-15, at the
                                                              * author's request): an OFF cell is the same colour as
