@@ -127,6 +127,26 @@ int main(void)
     run_ms(20);
     check("SELECT turned back to STEPS", ui.dpx_page == DPX_PG_STEPS);
 
+    check("boots listening to channel 16 (index 15)", dpx_bridge_channel() == 15u);
+    sim_enc(EN_PRESET, 1);                              /* several DATAPHYSIX instances, one bridge channel each
+                                                         * (2026-12-15): PRESET cycles 9..16 independently of
+                                                         * SELECT's pages */
+    run_ms(20);
+    check("PRESET turned: wraps from 16 to channel 9", dpx_bridge_channel() == 8u);
+    check("... SELECT's page is untouched", ui.dpx_page == DPX_PG_STEPS);
+
+    sim_enc(EN_PRESET, 1);
+    run_ms(20);
+    check("PRESET turned again: channel 10", dpx_bridge_channel() == 9u);
+
+    sim_enc(EN_PRESET, -1);
+    run_ms(20);
+    check("PRESET turned back: channel 9 again", dpx_bridge_channel() == 8u);
+
+    sim_enc(EN_PRESET, -1);
+    run_ms(20);
+    check("PRESET turned back past 9: wraps to channel 16", dpx_bridge_channel() == 15u);
+
     sim_enc(EN_SELECT, -1);
     run_ms(20);
     check("SELECT turned back past STEPS: wraps to CC C (the last page)", ui.dpx_page == DPX_PG_CCC);

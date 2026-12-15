@@ -3118,7 +3118,14 @@ static void draw_dpx_bridge(void)
         }
         cv_blit(x, y);
     }
-    draw_text_box(0, 222, 240, &FONT_S, dpx.bend_on ? "BEND ON" : "BEND OFF", C_INK, 1);
+    {
+        char foot[20];
+        str_cpy(foot, dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof foot);   /* which of several
+                                                                 * simultaneous instances this is tuned to
+                                                                 * (EN_PRESET, 2026-12-15): channel 9..16 */
+        fmt_int(foot + str_len(foot), (int32_t)dpx_bridge_channel() + 1);
+        draw_text_box(0, 222, 240, &FONT_S, foot, C_INK, 1);
+    }
 }
 
 /* inlined into fm1_main (main.c), as before M2: fm1_main then stays a function of its own, the shape H2 compares

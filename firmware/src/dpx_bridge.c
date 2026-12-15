@@ -42,15 +42,34 @@ typedef struct {
 
 static dpx_bridge_t dpx;
 
+/* the channel this bridge listens to, 0-indexed (8..15 = MIDI channels 9..16): several DATAPHYSIX instances can run
+ * in Logic at once, each on its own dedicated bridge channel over the same wire (2026-12-15, at the author's
+ * request); EN_PRESET cycles this while the bridge screen is up (ui_input.c dpx_panel), independently of
+ * ui.dpx_page (EN_SELECT). Starts on 15 (channel 16), today's only channel in use, and is not saved with the
+ * project: always boots listening to the same channel as before this feature existed. */
+static uint8_t dpx_ch = 15u;
+
+static uint32_t dpx_bridge_channel(void) { return dpx_ch; }
+
+static void dpx_bridge_cycle_channel(int32_t dir)
+{
+    int32_t ch = (int32_t)dpx_ch + (dir > 0 ? 1 : -1);
+    if (ch < 8)
+        ch = 15;
+    else if (ch > 15)
+        ch = 8;
+    dpx_ch = (uint8_t)ch;
+}
+
 static uint8_t dpx_decode_type(uint32_t v)         /* mirrors the script's [0,42,85,127][OFF,NOTE,GLIDE,TIE] */
 {
     return v >= 106u ? 3u : v >= 64u ? 2u : v >= 21u ? 1u : 0u;
 }
 
-/* called from seq.c's midi_block() for every CC on channel 16 (ch == 15), before the generic MIDI LEARN path:
- * channel 16 is DATAPHYSIX's dedicated feedback channel (see the script's CLAUDE.md), never learned. Returns 1 if
- * the CC was one of ours (caller should `continue`, not fall through to learn_cc), 0 otherwise (channel 16 CC
- * outside 108-126 falls through as normal, though the script never sends those). */
+/* called from seq.c's midi_block() for every CC on the channel dpx_bridge_channel() picks, before the generic MIDI
+ * LEARN path: that channel is DATAPHYSIX's dedicated feedback channel (see the script's CLAUDE.md), never learned.
+ * Returns 1 if the CC was one of ours (caller should `continue`, not fall through to learn_cc), 0 otherwise (a CC
+ * outside 108-126 on that channel falls through as normal, though the script never sends those). */
 static int dpx_bridge_cc(uint32_t cc, uint32_t v)
 {
     switch (cc) {

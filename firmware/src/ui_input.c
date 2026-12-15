@@ -1325,12 +1325,18 @@ static void ui_input(void)
     }
     if (ui.dpx_bridge) {                                /* the DATAPHYSIX bridge screen owns the panel: PLAY as
                                                          * ever, SELECT turns its pages (STEPS/NOTES/VELO/GATE/
-                                                         * CCA/CCB/CCC, dpx_bridge.c); nothing else (2026-12-15) */
+                                                         * CCA/CCB/CCC, dpx_bridge.c); PRESET turns which of several
+                                                         * simultaneous instances it listens to (2026-12-15, at the
+                                                         * author's request: one encoder each, so switching pages
+                                                         * never switches the monitored sequence by accident);
+                                                         * nothing else */
         int32_t s;
         if ((pressed >> panel.btn[B_PLAY]) & 1u)
             play_press();
         if ((s = panel_enc(EN_SELECT)) != 0)
             ui.dpx_page = (uint8_t)((ui.dpx_page + DPX_PG_COUNT + (s > 0 ? 1 : -1)) % DPX_PG_COUNT);
+        if ((s = panel_enc(EN_PRESET)) != 0)
+            dpx_bridge_cycle_channel(s);
         enc_drop();
         return;
     }

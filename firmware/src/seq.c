@@ -710,8 +710,10 @@ static void midi_block(void)
             }
             continue;
         }
-        if (st == 0xB0u && ch == 15u && dpx_bridge_cc(d1, d2))  /* DATAPHYSIX feedback, channel 16: display-only,
-                                                                 * never learned (dpx_bridge.c) */
+        if (st == 0xB0u && ch == dpx_bridge_channel() && dpx_bridge_cc(d1, d2))  /* DATAPHYSIX feedback, whichever
+                                                                 * channel the bridge screen is tuned to (several
+                                                                 * instances, 2026-12-15): display-only, never
+                                                                 * learned (dpx_bridge.c) */
             continue;
         if (st == 0xB0u) {                          /* a CC, any channel: MIDI LEARN's (midi_learn.c) */
             learn_cc(d1, d2);
