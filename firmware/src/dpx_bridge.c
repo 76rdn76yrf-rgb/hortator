@@ -1,0 +1,71 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * DATAPHYSIX bridge (2026 Nicolas Borne / Claude): receives, on MIDI channel 16 (ch == 15 here, 0-indexed), the
+ * step-sequencer feedback already sent by src/DATAPHYSIX_ROTO_CONTROL.js (Logic Scripter) on that same channel —
+ * see that script's BRIDGE_CC table. Two packet families, exactly mirrored from the script:
+ *   - PLAY packet (a step actually sounds): CC108 step, 109 pitch, 110 glide, 111 tie, 112 velocity,
+ *     113/114/115 CC A/B/C, 124 gate.
+ *   - EDIT packet (a knob/button changed a step, played or not): CC119 editStep, 120 editVelocity,
+ *     121/122/123 editCCA/B/C, 125 editGate, 126 editType (0 OFF, 42 NOTE, 85 GLIDE, 127 TIE).
+ *   - BEND: CC116 value, 117 style, 118 on/off.
+ * This file only turns those CC into a small state struct (dpx_bridge_t) that a UI screen can read and draw; it does
+ * not draw anything itself (see docs/dpx_bridge/PLAN.md for the screen, not yet written) and never touches audio or
+ * the sequencer's own state: the FM-1 keeps doing whatever it is doing, this is a passive display-only mirror of
+ * what Logic's sequencer is playing. No SetParameter-equivalent, no project data touched.
+ * Host-tested only (tests/dpx_bridge_test.c): nothing here has been tried on real hardware yet. */
+#include <stdint.h>
+
+#define DPX_STEPS 32u
+
+typedef struct {
+    uint8_t type;          /* 0 off, 1 note, 2 glide, 3 tie (decoded from the 0/42/85/127 encoding) */
+    uint8_t velocity;
+    uint8_t cc_a, cc_b, cc_c;
+    uint8_t gate;
+} dpx_step_t;
+
+typedef struct {
+    dpx_step_t steps[DPX_STEPS];
+    uint8_t cur_step;          /* last CC108: the playing cursor, advances even on a silent/disabled step */
+    uint8_t edit_step;         /* last CC119: which step an edit packet (120-126) refers to */
+    uint8_t bend_val, bend_style, bend_on;
+    uint32_t rx_count;         /* diagnostics: packets accepted on channel 16 since boot */
+} dpx_bridge_t;
+
+static dpx_bridge_t dpx;
+
+static uint8_t dpx_decode_type(uint32_t v)         /* mirrors the script's [0,42,85,127][OFF,NOTE,GLIDE,TIE] */
+{
+    return v >= 106u ? 3u : v >= 64u ? 2u : v >= 21u ? 1u : 0u;
+}
+
+/* called from seq.c's midi_block() for every CC on channel 16 (ch == 15), before the generic MIDI LEARN path:
+ * channel 16 is DATAPHYSIX's dedicated feedback channel (see the script's CLAUDE.md), never learned. Returns 1 if
+ * the CC was one of ours (caller should `continue`, not fall through to learn_cc), 0 otherwise (channel 16 CC
+ * outside 108-126 falls through as normal, though the script never sends those). */
+static int dpx_bridge_cc(uint32_t cc, uint32_t v)
+{
+    switch (cc) {
+    case 108: dpx.cur_step = (uint8_t)(v % DPX_STEPS); dpx.rx_count++; return 1;
+    case 109: dpx.steps[dpx.cur_step].type = 1u; /* a PLAY packet always means a real note: NOTE at least */
+               return 1;                                                  /* (pitch itself not kept: display-only,
+                                                                            * no note name table needed yet) */
+    case 110: dpx.steps[dpx.cur_step].type = v ? 2u : dpx.steps[dpx.cur_step].type; return 1;
+    case 111: dpx.steps[dpx.cur_step].type = v ? 3u : dpx.steps[dpx.cur_step].type; return 1;
+    case 112: dpx.steps[dpx.cur_step].velocity = (uint8_t)v; return 1;
+    case 113: dpx.steps[dpx.cur_step].cc_a = (uint8_t)v; return 1;
+    case 114: dpx.steps[dpx.cur_step].cc_b = (uint8_t)v; return 1;
+    case 115: dpx.steps[dpx.cur_step].cc_c = (uint8_t)v; return 1;
+    case 116: dpx.bend_val = (uint8_t)v; return 1;
+    case 117: dpx.bend_style = (uint8_t)v; return 1;
+    case 118: dpx.bend_on = v ? 1u : 0u; return 1;
+    case 119: dpx.edit_step = (uint8_t)(v % DPX_STEPS); return 1;
+    case 120: dpx.steps[dpx.edit_step].velocity = (uint8_t)v; return 1;
+    case 121: dpx.steps[dpx.edit_step].cc_a = (uint8_t)v; return 1;
+    case 122: dpx.steps[dpx.edit_step].cc_b = (uint8_t)v; return 1;
+    case 123: dpx.steps[dpx.edit_step].cc_c = (uint8_t)v; return 1;
+    case 124: dpx.steps[dpx.cur_step].gate = (uint8_t)v; return 1;
+    case 125: dpx.steps[dpx.edit_step].gate = (uint8_t)v; return 1;
+    case 126: dpx.steps[dpx.edit_step].type = dpx_decode_type(v); return 1;
+    default: return 0;      /* channel 16 but not a DATAPHYSIX CC: let it fall through as before */
+    }
+}

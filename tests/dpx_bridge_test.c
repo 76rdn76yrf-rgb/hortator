@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Host test for firmware/src/dpx_bridge.c (DATAPHYSIX bridge, channel 16). Feeds the exact CC sequences that
+ * src/DATAPHYSIX_ROTO_CONTROL.js's BRIDGE_CC table sends (bridgeStepFeedback / bridgeEditFeedback / bridgeBendFeedback,
+ * see that script and its own tests/audit_bridge_210.js, audit_bridge_autosync_213.js) and checks the resulting
+ * dpx_bridge_t state. No hardware, no audio, no sequencer: dpx_bridge.c has no dependency beyond stdint.h. */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "../firmware/src/dpx_bridge.c"
+
+static int fails;
+static void check(const char *what, int ok)
+{
+    printf("%-70s %s\n", what, ok ? "ok" : "FAIL");
+    if (!ok) fails++;
+}
+
+/* mirrors bridgeStepFeedback(step,pitch,velocity,glide,tie) : CC108 pas, 109 pitch, 110 glide, 111 tie, 112 vel,
+ * 113/114/115 CC A/B/C, 124 gate */
+static void play_packet(uint32_t step, uint32_t vel, uint32_t glide, uint32_t tie, uint32_t ca, uint32_t cb,
+                         uint32_t cc, uint32_t gate)
+{
+    dpx_bridge_cc(108, step);
+    dpx_bridge_cc(109, 60);
+    dpx_bridge_cc(110, glide ? 127 : 0);
+    dpx_bridge_cc(111, tie ? 127 : 0);
+    dpx_bridge_cc(112, vel);
+    dpx_bridge_cc(113, ca);
+    dpx_bridge_cc(114, cb);
+    dpx_bridge_cc(115, cc);
+    dpx_bridge_cc(124, gate);
+}
+
+/* mirrors bridgeEditFeedback(step,'type',value) preceded by its editStep (CC119) */
+static void edit_type(uint32_t step, uint32_t typeVal)
+{
+    dpx_bridge_cc(119, step);
+    dpx_bridge_cc(126, typeVal);
+}
+
+int main(void)
+{
+    uint32_t i;
+
+    /* 1) a PLAY packet (a step that really sounds) sets the fields on the step it names, nowhere else */
+    memset(&dpx, 0, sizeof dpx);
+    play_packet(3, 100, 1, 0, 10, 20, 30, 64);
+    check("PLAY: cur_step follows CC108", dpx.cur_step == 3);
+    check("PLAY: step marked at least NOTE (type>=1)", dpx.steps[3].type >= 1);
+    check("PLAY: glide decoded", dpx.steps[3].type == 2);
+    check("PLAY: velocity", dpx.steps[3].velocity == 100);
+    check("PLAY: CC A/B/C", dpx.steps[3].cc_a == 10 && dpx.steps[3].cc_b == 20 && dpx.steps[3].cc_c == 30);
+    check("PLAY: gate", dpx.steps[3].gate == 64);
+    check("PLAY: no other step touched", dpx.steps[2].velocity == 0 && dpx.steps[4].velocity == 0);
+
+    /* 2) the chenillard (20.212/213's CC108 alone, no note) advances the cursor without inventing a note */
+    memset(&dpx, 0, sizeof dpx);
+    for (i = 0; i < 16; i++) dpx_bridge_cc(108, i);
+    check("chenillard: cur_step ends on the last position seen", dpx.cur_step == 15);
+    check("chenillard alone never marks a step as playing", dpx.steps[5].type == 0);
+
+    /* 3) an EDIT packet (type) sets OFF/NOTE/GLIDE/TIE exactly as the script's [0,42,85,127] encoding, independent
+     * of the playing cursor (CC108) */
+    memset(&dpx, 0, sizeof dpx);
+    dpx_bridge_cc(108, 0);               /* cursor sits on step 0 */
+    edit_type(7, 0);   check("EDIT type OFF (0)", dpx.steps[7].type == 0);
+    edit_type(7, 42);  check("EDIT type NOTE (42)", dpx.steps[7].type == 1);
+    edit_type(7, 85);  check("EDIT type GLIDE (85)", dpx.steps[7].type == 2);
+    edit_type(7, 127); check("EDIT type TIE (127)", dpx.steps[7].type == 3);
+    check("EDIT never moved the playing cursor", dpx.cur_step == 0);
+    check("EDIT on step 7 left step 0 alone", dpx.steps[0].type == 0);
+
+    /* 4) EDIT velocity/CC A/B/C/gate on a disabled step (20.210's own point) still land, type untouched */
+    memset(&dpx, 0, sizeof dpx);
+    dpx_bridge_cc(119, 9); dpx_bridge_cc(120, 77);
+    dpx_bridge_cc(119, 9); dpx_bridge_cc(121, 11);
+    dpx_bridge_cc(119, 9); dpx_bridge_cc(122, 22);
+    dpx_bridge_cc(119, 9); dpx_bridge_cc(123, 33);
+    dpx_bridge_cc(119, 9); dpx_bridge_cc(125, 50);
+    check("EDIT velocity on a step never played", dpx.steps[9].velocity == 77);
+    check("EDIT CC A/B/C on a step never played", dpx.steps[9].cc_a == 11 && dpx.steps[9].cc_b == 22 &&
+                                                   dpx.steps[9].cc_c == 33);
+    check("EDIT gate on a step never played", dpx.steps[9].gate == 50);
+    check("type stays OFF: no PLAY/type packet was sent for this step", dpx.steps[9].type == 0);
+
+    /* 5) BEND (CC116/117/118) */
+    memset(&dpx, 0, sizeof dpx);
+    dpx_bridge_cc(116, 90); dpx_bridge_cc(117, 5); dpx_bridge_cc(118, 127);
+    check("BEND value/style/on", dpx.bend_val == 90 && dpx.bend_style == 5 && dpx.bend_on == 1);
+
+    /* 6) a step index wraps modulo DPX_STEPS (the script sends step % MAX_STEPS) */
+    memset(&dpx, 0, sizeof dpx);
+    dpx_bridge_cc(108, 32);
+    check("step index wraps modulo 32", dpx.cur_step == 0);
+
+    /* 7) a CC on channel 16 outside our range (should never happen from the script, but must not crash or be
+     * silently accepted as one of ours) falls through */
+    memset(&dpx, 0, sizeof dpx);
+    check("an unrelated CC number is reported as not ours", dpx_bridge_cc(50, 127) == 0);
+
+    printf(fails ? "FAILED (%d)\n" : "OK dpx_bridge: PLAY/EDIT/BEND packets decoded per DATAPHYSIX's BRIDGE_CC table\n",
+           fails);
+    return fails ? 1 : 0;
+}

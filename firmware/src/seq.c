@@ -7,6 +7,7 @@
  * Felucca's ROUT SEL / CH1-4, for 8 tracks); an armed track records hits into the nearest step while playing. Runs in the audio ISR
  * before each block (events_block). Grids (grids.c) runs on its own 1/32 clock and plays the tracks whose SRC
  * is one of its channels. KEYS (seq_mode 3): the keys play the selected track chromatically (keys_on). */
+#include "dpx_bridge.c"           /* DATAPHYSIX bridge: canal 16, display-only mirror of the Logic sequencer */
 static volatile uint8_t transport_req;   /* 1 start, 2 stop (from the UI) */
 static volatile uint8_t fill_on;         /* REC held off SEQ (ui_input.c rec_fill): FILL steps play, !FILL ones not */
 static volatile uint8_t panic_req;       /* bit per track: cut its voices */
@@ -709,6 +710,9 @@ static void midi_block(void)
             }
             continue;
         }
+        if (st == 0xB0u && ch == 15u && dpx_bridge_cc(d1, d2))  /* DATAPHYSIX feedback, channel 16: display-only,
+                                                                 * never learned (dpx_bridge.c) */
+            continue;
         if (st == 0xB0u) {                          /* a CC, any channel: MIDI LEARN's (midi_learn.c) */
             learn_cc(d1, d2);
             continue;
