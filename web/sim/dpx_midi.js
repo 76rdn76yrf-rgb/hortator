@@ -5,29 +5,82 @@
 // Edge (Web MIDI needs one of those; Safari and Firefox do not implement it as of this writing). No physical FM-1
 // is touched or needed: this is the same dpx_bridge_cc() decoder the real firmware runs, fed a live copy of what
 // Logic sends, so the screen drawn here is what the real FM-1 will show once this firmware is installed on it.
-// Not tried against Logic yet: nothing here has been run outside this source file.
+//
+// 2026-12-15 (the author's own request): with several DATAPHYSIX sequences running in Logic at once, each routed
+// to its own IAC bus / virtual port so their channel-16 feedback doesn't merge into one unreadable stream, this
+// file now listens to exactly ONE input port at a time -- never all of them -- so the bridge screen always shows
+// a single, coherent sequence: whichever one the author picks from the small port menu this file adds to the page.
 const CC_LO = 108, CC_HI = 126;                         // dpx_bridge.c's own range; anything else is ignored here
+const PREF_KEY = 'dpxMidiPortId';
+
+function onCC(send) {
+  return e => {
+    const [status, cc, value] = e.data;
+    if ((status & 0xF0) !== 0xB0 || (status & 0x0F) !== 15) return;   // channel 16 CC only (DATAPHYSIX's own)
+    if (cc < CC_LO || cc > CC_HI) return;
+    send({ t: 'dpxcc', cc, value });
+  };
+}
+
+function buildMenu() {
+  const sel = document.createElement('select');
+  sel.id = 'dpxMidiPort';
+  Object.assign(sel.style, {
+    position: 'fixed', top: '8px', right: '8px', zIndex: 1000, font: '12px monospace',
+    background: '#111', color: '#9CFFB0', border: '1px solid #2f6b47', borderRadius: '4px', padding: '2px 4px',
+  });
+  document.body.appendChild(sel);
+  return sel;
+}
 
 export function initDpxMidi(send, setStatus) {
   if (!navigator.requestMIDIAccess) {
     setStatus?.('no Web MIDI (use Chrome or Edge)');
     return;
   }
+  const menu = buildMenu();
+  let current = null;                                   // the MIDIInput currently attached
+  const handler = onCC(send);
+
+  const attach = (inp) => {
+    if (current) current.onmidimessage = null;
+    current = inp || null;
+    if (current) {
+      current.onmidimessage = handler;
+      localStorage.setItem(PREF_KEY, current.id);
+      setStatus?.(`listening: ${current.name}`);
+    } else {
+      setStatus?.('no MIDI input found');
+    }
+  };
+
   navigator.requestMIDIAccess({ sysex: false }).then(access => {
-    const attach = inp => {
-      inp.onmidimessage = e => {
-        const [status, cc, value] = e.data;
-        if ((status & 0xF0) !== 0xB0 || (status & 0x0F) !== 15) return;   // channel 16 CC only (DATAPHYSIX's own)
-        if (cc < CC_LO || cc > CC_HI) return;
-        send({ t: 'dpxcc', cc, value });
-      };
+    const refresh = () => {
+      const inputs = [...access.inputs.values()];
+      const prevId = current?.id;
+      menu.innerHTML = '';
+      if (inputs.length === 0) {
+        menu.hidden = true;
+        attach(null);
+        return;
+      }
+      menu.hidden = false;
+      for (const inp of inputs) {
+        const opt = document.createElement('option');
+        opt.value = inp.id;
+        opt.textContent = inp.name;
+        menu.appendChild(opt);
+      }
+      const wanted = prevId || localStorage.getItem(PREF_KEY);
+      const pick = inputs.find(i => i.id === wanted) || inputs[0];
+      menu.value = pick.id;
+      if (pick.id !== current?.id) attach(pick);
     };
-    const list = () => {
-      const names = [];
-      for (const inp of access.inputs.values()) { attach(inp); names.push(inp.name); }
-      setStatus?.(names.length ? `listening: ${names.join(', ')}` : 'no MIDI input found');
-    };
-    access.onstatechange = list;
-    list();
+    menu.addEventListener('change', () => {
+      const inputs = [...access.inputs.values()];
+      attach(inputs.find(i => i.id === menu.value) || null);
+    });
+    access.onstatechange = refresh;                      // a port plugged in / unplugged (a new IAC bus, etc.)
+    refresh();
   }, err => setStatus?.(`Web MIDI refused: ${err}`));
 }
