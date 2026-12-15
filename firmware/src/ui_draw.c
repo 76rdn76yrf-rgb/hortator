@@ -3049,18 +3049,25 @@ static void draw_dpx_bridge(void)
     lcd_fill(0, 0, 240, 240, C_BG);
     lcd_fill(0, 0, 240, 17, C_INK);
     draw_text_box(0, 3, 240, &FONT_S, DPX_PG_NAME[ui.dpx_page], C_BG, 1);
+    cv_oy = 0;                                          /* draw_text_box above leaves the canvas in its own state;
+                                                         * md_text (via cv_rect) always draws into it, not the LCD
+                                                         * directly, so a cell's text needs its own cv_begin / blit
+                                                         * cycle, exactly like draw_text_box's one-shots do (a bug
+                                                         * found 2026-12-15: the first version called md_text with no
+                                                         * canvas of its own and nothing ever reached the screen) */
     for (i = 0; i < DPX_STEPS; i++) {
         uint32_t col = i & 7u, row = i >> 3;
         uint32_t x = col * 30u + 1u, y = 20u + row * 49u + 1u, w = 28u, h = 47u;
         uint32_t active = dpx.steps[i].type != 0u, cur = i == dpx.cur_step;
         uint16_t bg = (active != cur) ? C_INK : C_BG, ink = (active != cur) ? C_BG : C_INK;
         char cell[8];
-        lcd_fill(x, y, w, h, bg);
         dpx_cell_text(cell, sizeof cell, i);
+        cv_begin(w, h, bg);
         if (cell[0]) {
             int32_t tw = md_text_w(&MD_F3, 1u, cell);
-            md_text((int32_t)x + ((int32_t)w - tw) / 2, (int32_t)y + (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
+            md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
         }
+        cv_blit(x, y);
     }
     draw_text_box(0, 222, 240, &FONT_S, dpx.bend_on ? "BEND ON" : "BEND OFF", C_INK, 1);
 }
