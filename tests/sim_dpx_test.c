@@ -67,12 +67,26 @@ int main(void)
     check("cursor moved, step 5 still OFF", dpx.cur_step == 5u && dpx.steps[5].type == 0u);
     check("screen redrawn for the new cursor", fb_hash() != with_step0);
 
-    sim_btn(B_GLO, 0);
+    sim_btn(B_GLO, 0);                  /* a toggle (2026-12-15): letting go of either button on its own leaves the
+                                          * screen exactly as it was, so it can stay up while he plays */
     run_ms(20);
-    check("GLO released: the bridge screen closes", !ui.dpx_bridge);
+    check("GLO alone released: the bridge screen stays open", ui.dpx_bridge);
 
     sim_btn(B_SEQ, 0);
     run_ms(20);
+    check("SEQ also released, chord fully let go: still open", ui.dpx_bridge);
+
+    sim_btn(B_GLO, 1);                  /* the same chord again: toggles it closed */
+    sim_btn(B_SEQ, 1);
+    run_ms(350);
+    check("GLO+SEQ held again, 350 ms: the bridge screen closes", !ui.dpx_bridge);
+    check("... MUTE did not open instead", !ui.mute);
+    check("... TOOLS did not open instead", !ui.tools);
+
+    sim_btn(B_GLO, 0);
+    sim_btn(B_SEQ, 0);
+    run_ms(20);
+    check("both let go after closing: still closed", !ui.dpx_bridge);
 
     printf(fails ? "sim_dpx_test: %d FAILED\n" : "sim_dpx_test: all ok\n", fails);
     return fails ? 1 : 0;

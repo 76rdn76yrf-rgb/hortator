@@ -37,6 +37,8 @@ export const KEYBOARD = {
   ...Object.fromEntries(Object.entries(PIANO).map(([code, n]) => [code, { kind: 'key', id: n }])),
   Space: { kind: 'btn', id: B.PLAY }, Enter: { kind: 'btn', id: B.REC }, Escape: { kind: 'btn', id: B.HOME },
   ArrowLeft: { kind: 'btn', id: B['OCT-'] }, ArrowRight: { kind: 'btn', id: B['OCT+'] },
+  Digit1: { kind: 'btn', id: B.GLO },     /* DATAPHYSIX bridge test (2026-12-15): hold 1 + 2 together (AZERTY-safe) */
+  Digit2: { kind: 'btn', id: B.SEQ },
 };
 export const keyHint = Object.fromEntries(Object.entries(KEYBOARD).map(([code, c]) => [`${c.kind}:${c.id}`,
   code.replace(/^Key|^Digit/, '').replace('Comma', ',').replace('Period', '.').replace('Slash', '/')
