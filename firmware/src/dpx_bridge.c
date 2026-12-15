@@ -18,7 +18,8 @@
 
 /* the bridge screen's pages (ui_input.c dpx_panel turns ui.dpx_page with SELECT; ui_draw.c draw_dpx_bridge reads it,
  * 2026-12-15, at the author's request for a per-field view like yesterday's iPhone bridge page's tabs) */
-enum { DPX_PG_STEPS, DPX_PG_NOTES, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC, DPX_PG_COUNT };
+enum { DPX_PG_STEPS, DPX_PG_NOTES, DPX_PG_GLIDE, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC,
+       DPX_PG_COUNT };
 
 typedef struct {
     uint8_t type;          /* 0 off, 1 note, 2 glide, 3 tie (decoded from the 0/42/85/127 encoding) */

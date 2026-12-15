@@ -3017,7 +3017,7 @@ static void draw_columns(void)
  * feeds it (tests/dpx_bridge_test.c) and the chord / toggle / page switch (tests/sim_dpx_test.c, simulator only);
  * this function itself has not been seen on a screen, real or simulated (no pixel-level test). */
 static const char *const DPX_PG_NAME[DPX_PG_COUNT] = {
-    "DPX STEPS", "DPX NOTES", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C"
+    "DPX STEPS", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C"
 };
 /* the text a cell shows on the current page, or b[0]=0 for nothing (STEPS, or a step that has no value yet) */
 static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
@@ -3034,6 +3034,13 @@ static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
         nn = s->pitch;
         str_cpy(b, N_NOTE[(uint32_t)nn % 12u], sz);
         fmt_int(b + str_len(b), nn / 12 - 1);
+        return;
+    case DPX_PG_GLIDE:                               /* the author's own request (2026-12-15): at a glance, which
+                                                       * steps glide or tie into the next (dpx.steps[i].type) */
+        if (s->type == 2u)
+            str_cpy(b, "GLD", sz);
+        else if (s->type == 3u)
+            str_cpy(b, "TIE", sz);
         return;
     case DPX_PG_VELO: fmt_int(b, s->velocity); return;
     case DPX_PG_GATE: fmt_int(b, s->gate); return;
@@ -3063,6 +3070,13 @@ static void draw_dpx_bridge(void)
         char cell[8];
         dpx_cell_text(cell, sizeof cell, i);
         cv_begin(w, h, bg);
+        cv_rect(0, 0, (int32_t)w, 1, C_INK);               /* a thin frame on every cell (2026-12-15, at the
+                                                             * author's request): an OFF cell is the same colour as
+                                                             * the screen behind it, so without this outline all 32
+                                                             * of them look like they aren't there at all */
+        cv_rect(0, (int32_t)h - 1, (int32_t)w, 1, C_INK);
+        cv_rect(0, 0, 1, (int32_t)h, C_INK);
+        cv_rect((int32_t)w - 1, 0, 1, (int32_t)h, C_INK);
         if (cell[0]) {
             int32_t tw = md_text_w(&MD_F3, 1u, cell);
             md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);

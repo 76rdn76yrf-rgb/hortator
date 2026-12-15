@@ -78,6 +78,12 @@ int main(void)
     check("step 0: a real pitch, velocity, CC A", dpx.steps[0].pitch == 64u && dpx.steps[0].played &&
           dpx.steps[0].velocity == 100u && dpx.steps[0].cc_a == 77u);
 
+    sim_dpx_cc(108, 1);                  /* step 1: a glide (CC110), for the new GLIDE page below */
+    sim_dpx_cc(109, 67);
+    sim_dpx_cc(110, 127);
+    run_ms(20);
+    check("step 1 decoded as a glide", dpx.steps[1].type == 2u);
+
     sim_enc(EN_SELECT, 1);               /* SELECT: the bridge screen's own pages now (not HOME's) */
     run_ms(20);
     check("SELECT turned: NOTES page", ui.dpx_page == DPX_PG_NOTES);
@@ -87,7 +93,17 @@ int main(void)
 
     sim_enc(EN_SELECT, 1);
     run_ms(20);
-    check("SELECT turned again: VELO page, looks different", ui.dpx_page == DPX_PG_VELO && fb_hash() != notes_page_hash);
+    check("SELECT turned again: GLIDE page, looks different", ui.dpx_page == DPX_PG_GLIDE &&
+          fb_hash() != notes_page_hash);
+    uint32_t glide_page_hash = fb_hash();
+
+    sim_enc(EN_SELECT, 1);
+    run_ms(20);
+    check("SELECT turned again: VELO page, looks different", ui.dpx_page == DPX_PG_VELO && fb_hash() != glide_page_hash);
+
+    sim_enc(EN_SELECT, -1);
+    run_ms(20);
+    check("SELECT turned back: GLIDE page again", ui.dpx_page == DPX_PG_GLIDE);
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);
