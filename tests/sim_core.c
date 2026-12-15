@@ -121,6 +121,22 @@ void sim_key(uint32_t n, int down)                        /* note key 0 (F3) .. 
         fm1_in.notes &= ~bit;
 }
 
+void sim_dpx_cc(uint32_t cc, uint32_t v)                  /* DATAPHYSIX bridge test harness (2026-12-15): a channel
+                                                          * 16 CC the page built or forwarded from Web MIDI (Logic,
+                                                          * over an IAC bus; no physical FM-1 yet). Calls
+                                                          * dpx_bridge_cc() (seq.c -> dpx_bridge.c) directly instead
+                                                          * of a fake 0xB0 message through MIDI parsing this
+                                                          * simulator doesn't have (docs/SIMULATOR.md: no USB / TRS
+                                                          * / BLE MIDI in) -- the same function the real channel-16
+                                                          * path (seq.c midi_block) calls for a real CC, so the
+                                                          * decoding tested is the same either way; only how the CC
+                                                          * gets here differs. CC it does not own (dpx_bridge_cc
+                                                          * returning 0) is silently ignored: there is no MIDI LEARN
+                                                          * path to fall through to here, unlike on real channel 16. */
+{
+    dpx_bridge_cc(cc, v);
+}
+
 void sim_enc(uint32_t role, int32_t steps)                /* role = EN_SELECT .. EN_K4, + = clockwise */
 {
     if (role < NE)

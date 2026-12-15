@@ -13,6 +13,7 @@ import { buildMini } from './mini.js';
 import { installCount, loadPageCounter } from './counter.js';
 import { ditherBackground, initGlitch } from './dither.js';
 import { LAYOUTS, DECO_CLASS, blend, heroPose, outline } from './layout.js';
+import { initDpxMidi } from './dpx_midi.js';
 
 // ---- the panel's elements (built once, placed per layout)
 const device = document.getElementById('device');
@@ -146,6 +147,7 @@ let node = null;
 const held = new HeldSet();
 const pending = [];
 function send(m) { if (node) node.port.postMessage(m); else pending.push(m); }
+initDpxMidi(send, s => console.log('[dpx_midi]', s));   // DATAPHYSIX bridge: channel 16 from Logic over Web MIDI
 function ctlMsg(ctl, down) {
   const [kind, id] = ctl.split(':');
   return { t: kind, id: Number(id), down };

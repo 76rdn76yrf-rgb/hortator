@@ -51,25 +51,52 @@ d'origine (lecture seule depuis cette session).
   l'UI) : choix volontaire pour une première version, à revoir si trop lent une fois mesurable sur le
   vrai matériel.
 
+## Vu avec Nicolas le soir du 2026-12-15 : prévisualisation avant janvier
+
+RemoteFM1 écarté (voir ci-dessus). À la place : le **simulateur web** du dépôt (`docs/SIMULATOR.md`,
+`tools/build_sim.sh`), qui compile les sources réelles du firmware en WebAssembly et les fait tourner
+dans un navigateur (écran 240×240, panneau de boutons cliquable, audio) - aucune réécriture, aucune
+copie : c'est le même code que le vrai firmware, à jour à chaque reconstruction. Ne demande que Docker +
+Emscripten (`emsdk`), pas la toolchain JieLi propriétaire : largement plus simple à monter chez lui.
+
+Ajouté ce soir pour nourrir ce simulateur avec le MIDI réel de Logic, sans attendre le FM-1 :
+- `tests/sim_core.c`, `sim_dpx_cc(cc, v)` : appelle `dpx_bridge_cc()` directement (le simulateur ne mime
+  aucun MIDI USB/TRS/BLE, donc pas de message 0xB0 fabriqué : juste le décodeur qu'on veut tester).
+  Exportée (`tools/build_sim.sh`, `_sim_dpx_cc`), relayée par `web/sim/engine.js` (`dpxCc`) et
+  `web/sim/worklet.js` (message `'dpxcc'`).
+- `web/sim/dpx_midi.js` (nouveau) : écoute un port Web MIDI (Chrome/Edge ; Safari et Firefox n'ont pas
+  cette API), filtre le canal 16, transmet les CC 108-126 au worklet. Accroché dans `web/sim/app.js`.
+  Workflow visé : Logic -> bus IAC du Mac -> ce port -> l'écran du simulateur, en direct, dans le
+  navigateur. **Pas encore essayé contre Logic** (rien ici n'a tourné hors de ce dépôt).
+- `tests/sim_dpx_test.c` (nouveau) : banc d'essai hôte (pas de Docker, juste `clang`/`cc` et
+  `tools/build_sim.sh --host-only` une première fois pour générer `build/sim/gen/`) qui fait tourner le
+  moteur complet du simulateur : tient GLO+SEQ 350 ms -> l'écran s'ouvre, MUTE et TOOLS ne s'ouvrent
+  pas, l'image change ; envoie un CC108/CC109 -> le pas et le curseur bougent comme attendu ; relâche
+  GLO -> l'écran se referme. **10/10 vérifications passent** (testé ce soir dans cette session, avec
+  `clang`, pas `cc` : le `cc` de cette session est en fait `gcc`, qui échoue sur un en-tête système sans
+  rapport avec ce dépôt - utiliser `clang` ou le vrai Mac de Nicolas, où `cc` est Clang par Xcode).
+
 ## Ce qui n'est PAS fait
 
-- **Aucune compilation complète du firmware** : tout ce qui précède est écrit par lecture attentive du
-  code existant (mêmes conventions que `glo_input`/`tools_input`/`draw_mute`/`draw_tools`), jamais
-  compilé dans `felucca.c` tel qu'il compile vraiment avec tout le reste. La compilation réelle demande
-  la toolchain JieLi + le SDK AC79 (voir `BUILDING.md`), pas montée dans cette session.
-- **Aucun test hôte pour le geste bouton ni pour l'écran** : `tests/dpx_bridge_test.c` ne couvre que le
-  décodage CC (`dpx_bridge_cc()`), pas `dpx_bridge_input()` ni `draw_dpx_bridge()`, qui dépendent de
-  `panel.btn`/`fm1_in.buttons`/`lcd_fill` : pas de harnais hôte pour ça dans ce dépôt pour l'instant.
+- **Aucune compilation en WebAssembly réelle** : seul le binaire hôte (`sim_dpx_test`, plain C) a tourné
+  ici ; la version `emcc` dans Docker (celle qui donne la vraie page web) n'a pas été construite dans
+  cette session (Docker non disponible ici). Tout l'un ou l'autre suggère que ça devrait compiler pareil
+  (le binaire hôte est les mêmes sources), mais ce n'est pas vérifié.
+- **Aucun test contre un vrai port MIDI / Logic** : `dpx_midi.js` est écrit par lecture de la Web MIDI
+  API, jamais lancé dans un navigateur ni branché à un bus IAC réel.
+- **Aucune compilation complète du firmware réel (`.fwsc`)** : demande la toolchain JieLi + le SDK AC79
+  (voir `BUILDING.md`), pas montée dans cette session - distincte du simulateur web ci-dessus.
 - **Rien sur un vrai FM-1** : par prudence (le firmware de l'auteur prévient lui-même "vous l'installez
   à vos risques"), aucun flash n'a été tenté ni ne doit l'être avant une compilation complète réussie
   et une relecture du code par Nicolas.
 
 ## Prochaines étapes proposées
 
-1. Monter la toolchain JieLi + SDK AC79 (ou demander à Nicolas s'il l'a déjà, vu qu'il connaît bien
-   l'embarqué côté Scripter) et obtenir une compilation complète propre avec `dpx_bridge.c` inclus.
-2. Une fois que ça compile : relecture par Nicolas, puis `.fwsc` prêt à installer dès réception du FM-1
-   en janvier 2027 (`fm1_install.py` ou le web installer, comme pour tout firmware de ce dépôt).
-3. Si on veut un retour visuel avant janvier, il faudrait un vrai portage vers `fm1-base`/`FM1VST` pour
-   produire un `.rfm1` testable dans RemoteFM1 (iOS ou Mac) : chantier distinct, pas commencé, pas
-   demandé pour l'instant.
+1. Chez Nicolas (Mac) : installer Docker Desktop + lancer `tools/build_sim.sh`, puis
+   `cd build/sim && python3 -m http.server 8001` et ouvrir la page dans Chrome ou Edge - première vraie
+   vérification visuelle de l'écran DATAPHYSIX, sans matériel.
+2. Router le canal 16 de `DATAPHYSIX_ROTO_CONTROL.js` vers un bus IAC (Configuration audio-MIDI), le
+   choisir comme port MIDI de la page (actuellement elle prend tous les ports disponibles) et vérifier
+   que `dpx_midi.js` reçoit bien les CC et anime l'écran en direct.
+3. En parallèle, pour la vraie machine : monter la toolchain JieLi + SDK AC79 et obtenir une
+   compilation complète propre du `.fwsc`, pour que l'install soit prête dès réception en janvier 2027.
