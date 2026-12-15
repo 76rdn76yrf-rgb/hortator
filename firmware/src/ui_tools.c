@@ -324,7 +324,9 @@ static void tl_keys(uint32_t hits)
 }
 
 /* ---- SEQ: tap / hold */
-static int tools_dead(void) { return ui.menu || ui.confirm || name_on() || pl_on() || ui.mute || ui.cue_map; }
+static int tools_dead(void) {
+    return ui.menu || ui.confirm || name_on() || pl_on() || ui.mute || ui.cue_map || ui.dpx_bridge;
+}
 static int tools_owns_keys(void)                       /* SEQ held (GLO not): the keys pressed now are the screen's */
 {
     return (((fm1_in.buttons >> panel.btn[B_SEQ]) & 1u) || ui.seq_t0) &&

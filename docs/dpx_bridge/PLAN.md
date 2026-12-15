@@ -1,13 +1,22 @@
 # DATAPHYSIX bridge sur M-VAVE FM-1 (projet neuf, démarré le 2026-12-15)
 
-Objectif de Nicolas : voir, sur l'appli iOS **RemoteFM1** (qui fait tourner un vrai firmware FM-1, en
-virtuel ou en miroir d'un FM-1 réel), le même retour visuel que celui déjà livré sur le pont iPhone du
-projet DATAPHYSIX ROTO CONTROL (dépôt séparé : `dataphysix`, fichier `src/DATAPHYSIX_ROTO_CONTROL.js`,
-canal 16, table `BRIDGE_CC`) : pas en cours, hauteur, glide/tie, vélocité, CC A/B/C, gate, BEND.
+Objectif de Nicolas, révisé le 2026-12-15 : un vrai écran du firmware FM-1 (pas un retour vers le
+Roto-Control, abandonné pour ce canal), qui affichera le même retour visuel que celui déjà livré sur
+le pont iPhone du projet DATAPHYSIX ROTO CONTROL (dépôt séparé : `dataphysix`, fichier
+`src/DATAPHYSIX_ROTO_CONTROL.js`, canal 16, table `BRIDGE_CC`) : pas en cours, hauteur, glide/tie,
+vélocité, CC A/B/C, gate, BEND. Il s'importera simplement quand Nicolas recevra son FM-1 (prévu
+janvier 2027) ; aucun test sur l'appli RemoteFM1 (iOS ou Mac) n'est prévu avant ça, voir ci-dessous.
 
-RemoteFM1 n'est pas un contrôleur générique (pas d'URL, pas de WebSocket) : il exécute le firmware
-communautaire lui-même. Donc "afficher notre retour dans RemoteFM1" veut dire : écrire un écran dans
-un vrai firmware FM-1 qui lit nos CC MIDI sur le canal 16.
+Abandonné / mis de côté le 2026-12-15 après vérification : RemoteFM1 (développeur Quixotic7, iOS/Mac/
+web) ne charge pas un dépôt GitHub ni un fichier local quelconque. C'est un lecteur qui exécute des
+firmwares `.rfm1` déjà publiés dans son catalogue communautaire ("The Firmware Hub") ; "View source on
+GitHub" n'est qu'un lien de sortie vers le dépôt du firmware déjà choisi. Produire un `.rfm1` suppose
+un firmware basé sur `fm1-base`/`FM1VST` (voir le skill `add-remotefm1` de Quixotic7) : notre fork
+(Hortator, basé sur Felucca) n'est pas construit là-dessus et n'a aucune commande `.rfm1` (vérifié :
+aucune occurrence de `rfm1`/`fm1-base`/`fm1vst` dans tout le dépôt). Porter le moteur vers ce format
+serait un chantier à part, plus gros que celui du vrai firmware ; pas engagé pour l'instant. La version
+Mac de RemoteFM1 fonctionne pareil (même catalogue), donc elle ne débloque rien de plus que l'iOS pour
+charger notre fork : elle sert seulement, plus tard, à lire les firmwares déjà catalogués.
 
 ## Base choisie
 
@@ -29,25 +38,28 @@ d'origine (lecture seule depuis cette session).
   les paquets PLAY/EDIT/BEND exactement comme le script Logic les envoie et vérifie l'état décodé.
   `cc -O1 -Wall -o build/host/dpx_bridge_test tests/dpx_bridge_test.c && ./build/host/dpx_bridge_test`.
 
+- `firmware/src/ui_input.c`, `dpx_bridge_input()` : geste d'entrée choisi avec Nicolas (2026-12-15) :
+  GLO + SEQ tenus ensemble, 300 ms (`DPX_HOLD_MS`, plus court que les 400 ms de GLO_HOLD_MS/TL_HOLD_MS
+  pour gagner la course et empêcher MUTE/TOOLS de s'ouvrir aussi). `glo_dead()` et `tools_dead()`
+  listent maintenant `ui.dpx_bridge`, par le même mécanisme d'exclusion mutuelle qui existait déjà entre
+  MUTE et TOOLS. Inerte si un autre écran/dialogue est déjà ouvert quand le geste commence.
+- `firmware/src/ui_draw.c`, `draw_dpx_bridge()` : écran câblé dans la cascade `ui_draw()` au même
+  niveau que `ui.mute`/`ui.tools`. 32 pas, 8 colonnes x 4 lignes, case pleine (`C_INK`) = pas actif
+  (`dpx.steps[i].type != 0`), vide (`C_BG`) = inactif ; le pas en cours de lecture (`dpx.cur_step`) est
+  la même case en vidéo inversée (le pendant monochrome du cadre blanc de la page iPhone). Ligne BEND
+  ON/OFF en pied d'écran. Redessine tout à chaque appel (pas de suivi de dommage comme le reste de
+  l'UI) : choix volontaire pour une première version, à revoir si trop lent une fois mesurable sur le
+  vrai matériel.
+
 ## Ce qui n'est PAS fait
 
-- **Aucun écran** : `dpx_bridge_t` existe mais rien ne la dessine. Le rendu de l'écran est fait par des
-  fonctions `draw_*` (`firmware/src/ui_draw.c`) appelées en cascade selon l'état de `ui.*` (voir
-  `ui_draw.c` autour de la ligne 3030 : popup, NAME, PRESETS, `ui.mute` (GLO tenu), `ui.tools` (SEQ
-  tenu), sinon l'écran HOME). Ajouter un nouvel écran veut dire : choisir comment on y entre (bouton
-  tenu neuf ? entrée de menu ? pas encore décidé, voir ci-dessous), ajouter un `draw_bridge()` dans ce
-  fichier, et le câbler dans cette cascade.
-- **Convention visuelle** : écran du FM-1 **monochrome** (5 gris + blanc, `firmware/src/gfx.c`), donc
-  pas de rouge/noir comme sur l'iPhone. Décidé avec Nicolas (2026-12-15) : case pleine (blanche) =
-  actif, vide (noire) = inactif, comme sur l'iPhone mais sans la couleur.
-- **Aucune compilation complète du firmware** : le test ci-dessus ne compile que `dpx_bridge.c` isolé.
-  La compilation réelle de `felucca.bin` demande la toolchain JieLi + le SDK AC79 (voir
-  `BUILDING.md`), pas montée dans cette session. Donc : la syntaxe C est vérifiée dans son contexte
-  isolé, **pas encore dans `seq.c` tel qu'il compile vraiment avec tout le reste du firmware**.
-- **Entrée dans l'écran** : les combinaisons de boutons tenus existantes (GLO -> MUTE, SEQ -> TOOLS,
-  SAVE -> cue, REC -> FILL) sont des machines à états avec des durées de maintien précises
-  (`firmware/src/ui_input.c`) ; pas de combinaison libre identifiée sans risque de collision. À
-  trancher avec Nicolas avant d'écrire quoi que ce soit côté bouton.
+- **Aucune compilation complète du firmware** : tout ce qui précède est écrit par lecture attentive du
+  code existant (mêmes conventions que `glo_input`/`tools_input`/`draw_mute`/`draw_tools`), jamais
+  compilé dans `felucca.c` tel qu'il compile vraiment avec tout le reste. La compilation réelle demande
+  la toolchain JieLi + le SDK AC79 (voir `BUILDING.md`), pas montée dans cette session.
+- **Aucun test hôte pour le geste bouton ni pour l'écran** : `tests/dpx_bridge_test.c` ne couvre que le
+  décodage CC (`dpx_bridge_cc()`), pas `dpx_bridge_input()` ni `draw_dpx_bridge()`, qui dépendent de
+  `panel.btn`/`fm1_in.buttons`/`lcd_fill` : pas de harnais hôte pour ça dans ce dépôt pour l'instant.
 - **Rien sur un vrai FM-1** : par prudence (le firmware de l'auteur prévient lui-même "vous l'installez
   à vos risques"), aucun flash n'a été tenté ni ne doit l'être avant une compilation complète réussie
   et une relecture du code par Nicolas.
@@ -56,9 +68,8 @@ d'origine (lecture seule depuis cette session).
 
 1. Monter la toolchain JieLi + SDK AC79 (ou demander à Nicolas s'il l'a déjà, vu qu'il connaît bien
    l'embarqué côté Scripter) et obtenir une compilation complète propre avec `dpx_bridge.c` inclus.
-2. Décider le geste d'entrée dans l'écran bridge (bouton dédié tenu, ou entrée de menu).
-3. Écrire `draw_bridge()` dans `ui_draw.c` : grille 16/32 pas, case pleine/vide, curseur en vidéo
-   inversée (le pendant monochrome du cadre blanc de la page iPhone).
-4. Tester dans le simulateur web (`tools/build_sim.sh`) pour le rendu — attention : le simulateur ne
-   simule PAS le MIDI USB/TRS (`docs/SIMULATOR.md`), donc il faudra un moyen de simuler l'arrivée des
-   CC bridge dans le simulateur (piste à étudier) pour voir l'écran réagir sans matériel.
+2. Une fois que ça compile : relecture par Nicolas, puis `.fwsc` prêt à installer dès réception du FM-1
+   en janvier 2027 (`fm1_install.py` ou le web installer, comme pour tout firmware de ce dépôt).
+3. Si on veut un retour visuel avant janvier, il faudrait un vrai portage vers `fm1-base`/`FM1VST` pour
+   produire un `.rfm1` testable dans RemoteFM1 (iOS ou Mac) : chantier distinct, pas commencé, pas
+   demandé pour l'instant.

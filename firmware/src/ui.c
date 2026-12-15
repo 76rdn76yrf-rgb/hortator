@@ -120,6 +120,8 @@ static struct {
     uint8_t mute;                /* the MUTE screen shows (GLO held, spec §5) */
     uint32_t seq_t0;             /* SEQ's press time | TL_DOWN OPEN DEAD PLAIN (ui_tools.c tools_input) */
     uint8_t tools;               /* the TOOLS screen shows (SEQ held, spec 2026-10-31 §3: the step copy tools) */
+    uint32_t dpx_t0;             /* GLO+SEQ's press time | 1 (ui_input.c dpx_bridge_input, 2026-12-15) */
+    uint8_t dpx_bridge;          /* the DATAPHYSIX bridge screen shows (GLO + SEQ held together) */
     uint8_t song_row;            /* SONG: the row selected (count = the + row) */
     uint8_t keys;                /* KEYS (spec §5): an SCL tap; off at power-on, never stored */
     uint8_t env;                 /* ENV (spec 2026-10-24 parameter locks): 1 STEPS (the white keys the selected track's

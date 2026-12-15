@@ -4,6 +4,7 @@
 /* Drum UI drawing in the Machinedrum style (spec docs/superpowers/specs/2026-10-19-md-ui-design.md): the top bar,
  * the knob cells, the graphs, the popups, the trig strip and the breadcrumb; two colours (C_BG, C_INK) */
 static void draw_menu(void);
+static void draw_dpx_bridge(void);                 /* DATAPHYSIX bridge (GLO + SEQ held): below, by DPX_STEPS */
 
 static uint32_t str_hash(uint32_t h, const char *s)
 {
@@ -2998,6 +2999,34 @@ static void draw_columns(void)
     }
 }
 
+/* DATAPHYSIX bridge screen (2026 Nicolas Borne / Claude; opened by GLO + SEQ held, ui_input.c dpx_bridge_input): a
+ * read-only mirror of the Logic sequencer's channel 16 feedback, decoded by dpx_bridge.c (seq.c, nothing here
+ * touches audio, the sequencer, or any MIDI). 32 steps, 8 columns x 4 rows, in the order dpx.steps[] already uses
+ * (the script's own step order). Convention the author asked for (2026-12-15): a filled cell is a step with a
+ * note, glide or tie (dpx.steps[i].type != 0: the velocity on it does not matter here, only whether it plays
+ * something); an empty cell is OFF. The playing cursor (dpx.cur_step, which the script's continuous chenillard
+ * advances even over a disabled step) is that same cell in inverted video, the monochrome stand-in for the white
+ * glow ring the iPhone bridge page draws around it. No colour: this screen (like the rest of Hortator's) uses only
+ * the two theme tones C_BG / C_INK. Unlike the rest of the UI it redraws everything on every call rather than
+ * tracking damage (ui.force, rg_damage): simplest first pass for a screen only up while the chord is held; revisit
+ * if that turns out too slow once it can be measured on real hardware. Host-tested only for the CC decoding that
+ * feeds it (tests/dpx_bridge_test.c); this function itself has not been built or seen on a screen, real or
+ * simulated (the project's own web simulator does not simulate MIDI input: docs/dpx_bridge/PLAN.md). */
+static void draw_dpx_bridge(void)
+{
+    uint32_t i;
+    lcd_fill(0, 0, 240, 240, C_BG);
+    lcd_fill(0, 0, 240, 17, C_INK);
+    draw_text_box(0, 3, 240, &FONT_S, "DATAPHYSIX", C_BG, 1);
+    for (i = 0; i < DPX_STEPS; i++) {
+        uint32_t col = i & 7u, row = i >> 3;
+        uint32_t x = col * 30u + 1u, y = 20u + row * 49u + 1u, w = 28u, h = 47u;
+        uint32_t active = dpx.steps[i].type != 0u, cur = i == dpx.cur_step;
+        lcd_fill(x, y, w, h, (active != cur) ? C_INK : C_BG);
+    }
+    draw_text_box(0, 222, 240, &FONT_S, dpx.bend_on ? "BEND ON" : "BEND OFF", C_INK, 1);
+}
+
 /* inlined into fm1_main (main.c), as before M2: fm1_main then stays a function of its own, the shape H2 compares
  * with upstream (the boot sequence up to the fm1_main call) */
 __attribute__((always_inline)) static inline void ui_draw(void)
@@ -3075,6 +3104,10 @@ __attribute__((always_inline)) static inline void ui_draw(void)
     }
     if (ui.tools) {                                   /* SEQ held: the TOOLS screen (ui_tools.c) */
         draw_tools();
+        return;
+    }
+    if (ui.dpx_bridge) {                              /* GLO + SEQ held: the DATAPHYSIX bridge screen */
+        draw_dpx_bridge();
         return;
     }
     bank_fix();

@@ -811,7 +811,48 @@ static void fx_layer(uint32_t now, int home_tap)
 #define GLO_OPEN 2u
 #define GLO_DEAD 4u
 #define GLO_PLAIN 8u
-static int glo_dead(void) { return ui.menu || ui.confirm || name_on() || pl_on() || ui.tools; }
+static int glo_dead(void) { return ui.menu || ui.confirm || name_on() || pl_on() || ui.tools || ui.dpx_bridge; }
+
+/* DATAPHYSIX bridge (2026 Nicolas Borne / Claude): GLO + SEQ held together, DPX_HOLD_MS, opens a read-only screen
+ * mirroring the Logic sequencer's channel 16 feedback (dpx_bridge.c decodes it; draw_dpx_bridge, ui_draw.c, draws
+ * it). Checked before glo_input / tools_input in the frame (see the dispatch below) so that once ui.dpx_bridge is
+ * set, glo_dead() / tools_dead() (both now listing it) keep GLO alone or SEQ alone from opening MUTE / TOOLS while
+ * either button is still down from the chord. DPX_HOLD_MS is shorter than GLO_HOLD_MS / TL_HOLD_MS (400 ms) so the
+ * chord always wins that race instead of both screens opening together. If the chord starts while another screen,
+ * dialog or layer is already up, it does nothing (the author's existing screens keep priority) and stays inert
+ * until both buttons are released, same as GLO's / SEQ's own GLO_DEAD / TL_DEAD. Never touches audio, the
+ * sequencer, or any MIDI: it only reads panel.btn / fm1_in.buttons already read elsewhere in this file. Host-tested
+ * only for the CC decoding (tests/dpx_bridge_test.c); this gesture has no panel/button test harness yet and has not
+ * been built or tried on hardware. */
+#define DPX_HOLD_MS 300u
+static void dpx_bridge_input(uint32_t now)
+{
+    static int dead;                                    /* this chord started while another screen/dialog/layer was
+                                                          * already up: inert until both buttons release */
+    uint32_t both = ((fm1_in.buttons >> panel.btn[B_GLO]) & 1u) && ((fm1_in.buttons >> panel.btn[B_SEQ]) & 1u);
+    if (!both) {
+        ui.dpx_t0 = 0;
+        dead = 0;
+        if (ui.dpx_bridge) {
+            ui.dpx_bridge = 0;                          /* either let go: back to the screen before */
+            ui.force = 1;
+        }
+        return;
+    }
+    if (!ui.dpx_t0)
+        ui.dpx_t0 = now | 1u;
+    if (dead || ui.dpx_bridge)
+        return;
+    if (ui.menu || ui.confirm || name_on() || pl_on() || ui.mute || ui.tools || ui.cue_map || ui.layer || ui.fx_t0) {
+        dead = 1;
+        return;
+    }
+    if (now - (ui.dpx_t0 & ~1u) >= DPX_HOLD_MS * 1000u * FM1_TICKS_PER_US) {
+        ui.dpx_bridge = 1;
+        ui.force = 1;
+        grid_drop_holds();                              /* a grid key held edits nothing under it, as GLO's / SEQ's */
+    }
+}
 static void mute_keys(uint32_t hits)                   /* the keys the ISR gave the MUTE screen */
 {
     uint32_t k;
@@ -1229,6 +1270,8 @@ static void ui_input(void)
     bt_autostart();                                     /* AUTOSTART: BLUETOOTH ON once, 5 s after power-on (the
                                                          * main loop's UI only: gate 3 CALLERS) */
 #endif
+    dpx_bridge_input(now);                              /* GLO + SEQ held: the DATAPHYSIX bridge screen (must run
+                                                          * before glo_input / tools_input: see its own comment) */
     glo_input(now, notes);                              /* GLO: tap / hold, the MUTE screen */
     cue_poll();                                         /* project.c: a cue's switch finished (spec 2026-10-26) */
     cue_input(now, notes);                              /* SAVE: tap / hold, the cue map */
