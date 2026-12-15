@@ -1323,6 +1323,17 @@ static void ui_input(void)
         tools_panel(pressed);
         return;
     }
+    if (ui.dpx_bridge) {                                /* the DATAPHYSIX bridge screen owns the panel: PLAY as
+                                                         * ever, SELECT turns its pages (STEPS/NOTES/VELO/GATE/
+                                                         * CCA/CCB/CCC, dpx_bridge.c); nothing else (2026-12-15) */
+        int32_t s;
+        if ((pressed >> panel.btn[B_PLAY]) & 1u)
+            play_press();
+        if ((s = panel_enc(EN_SELECT)) != 0)
+            ui.dpx_page = (uint8_t)((ui.dpx_page + DPX_PG_COUNT + (s > 0 ? 1 : -1)) % DPX_PG_COUNT);
+        enc_drop();
+        return;
+    }
     if ((fm1_in.buttons & perf_mask) || (perf_mask & PERF_PAGE))   /* PERFORM: keys are the layer's */
         notes = 0;
     notes &= ~kb_layer;

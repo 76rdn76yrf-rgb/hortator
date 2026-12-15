@@ -67,6 +67,40 @@ int main(void)
     check("cursor moved, step 5 still OFF", dpx.cur_step == 5u && dpx.steps[5].type == 0u);
     check("screen redrawn for the new cursor", fb_hash() != with_step0);
 
+    check("boots on the STEPS page", ui.dpx_page == DPX_PG_STEPS);
+    uint32_t steps_page_hash = fb_hash();
+
+    sim_dpx_cc(108, 0);                  /* chenillard back on step 0 (has a note, no pitch/velocity/CC yet) */
+    sim_dpx_cc(109, 64);                 /* PLAY packet: step 0 plays E4 (MIDI 64) */
+    sim_dpx_cc(112, 100);                /* .. at velocity 100 */
+    sim_dpx_cc(113, 77);                 /* .. CC A 77 */
+    run_ms(20);
+    check("step 0: a real pitch, velocity, CC A", dpx.steps[0].pitch == 64u && dpx.steps[0].played &&
+          dpx.steps[0].velocity == 100u && dpx.steps[0].cc_a == 77u);
+
+    sim_enc(EN_SELECT, 1);               /* SELECT: the bridge screen's own pages now (not HOME's) */
+    run_ms(20);
+    check("SELECT turned: NOTES page", ui.dpx_page == DPX_PG_NOTES);
+    check("NOTES page looks different from STEPS", fb_hash() != steps_page_hash);
+    check("... and TOOLS did not open (SELECT otherwise free)", !ui.tools);
+    uint32_t notes_page_hash = fb_hash();
+
+    sim_enc(EN_SELECT, 1);
+    run_ms(20);
+    check("SELECT turned again: VELO page, looks different", ui.dpx_page == DPX_PG_VELO && fb_hash() != notes_page_hash);
+
+    sim_enc(EN_SELECT, -1);
+    run_ms(20);
+    check("SELECT turned back: NOTES page again", ui.dpx_page == DPX_PG_NOTES);
+
+    sim_enc(EN_SELECT, -1);
+    run_ms(20);
+    check("SELECT turned back to STEPS", ui.dpx_page == DPX_PG_STEPS);
+
+    sim_enc(EN_SELECT, -1);
+    run_ms(20);
+    check("SELECT turned back past STEPS: wraps to CC C (the last page)", ui.dpx_page == DPX_PG_CCC);
+
     sim_btn(B_GLO, 0);                  /* a toggle (2026-12-15): letting go of either button on its own leaves the
                                           * screen exactly as it was, so it can stay up while he plays */
     run_ms(20);

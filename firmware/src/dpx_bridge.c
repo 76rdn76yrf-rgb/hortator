@@ -16,8 +16,16 @@
 
 #define DPX_STEPS 32u
 
+/* the bridge screen's pages (ui_input.c dpx_panel turns ui.dpx_page with SELECT; ui_draw.c draw_dpx_bridge reads it,
+ * 2026-12-15, at the author's request for a per-field view like yesterday's iPhone bridge page's tabs) */
+enum { DPX_PG_STEPS, DPX_PG_NOTES, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC, DPX_PG_COUNT };
+
 typedef struct {
     uint8_t type;          /* 0 off, 1 note, 2 glide, 3 tie (decoded from the 0/42/85/127 encoding) */
+    uint8_t pitch;          /* last PLAY packet's CC109: a MIDI note number (0-127) */
+    uint8_t played;         /* this step has had a real PLAY packet since boot (pitch is meaningful): the NOTES page
+                              * (ui_draw.c dpx_cell_text) shows nothing for an active step set only by an EDIT
+                              * packet (CC126), never actually played, rather than a stale 0 / "C-1" */
     uint8_t velocity;
     uint8_t cc_a, cc_b, cc_c;
     uint8_t gate;
@@ -47,8 +55,9 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     switch (cc) {
     case 108: dpx.cur_step = (uint8_t)(v % DPX_STEPS); dpx.rx_count++; return 1;
     case 109: dpx.steps[dpx.cur_step].type = 1u; /* a PLAY packet always means a real note: NOTE at least */
-               return 1;                                                  /* (pitch itself not kept: display-only,
-                                                                            * no note name table needed yet) */
+               dpx.steps[dpx.cur_step].pitch = (uint8_t)v;   /* 2026-12-15: kept for the NOTES page (ui_draw.c) */
+               dpx.steps[dpx.cur_step].played = 1u;
+               return 1;
     case 110: dpx.steps[dpx.cur_step].type = v ? 2u : dpx.steps[dpx.cur_step].type; return 1;
     case 111: dpx.steps[dpx.cur_step].type = v ? 3u : dpx.steps[dpx.cur_step].type; return 1;
     case 112: dpx.steps[dpx.cur_step].velocity = (uint8_t)v; return 1;

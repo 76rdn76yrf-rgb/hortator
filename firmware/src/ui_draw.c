@@ -3002,27 +3002,65 @@ static void draw_columns(void)
 /* DATAPHYSIX bridge screen (2026 Nicolas Borne / Claude; opened by GLO + SEQ held, ui_input.c dpx_bridge_input): a
  * read-only mirror of the Logic sequencer's channel 16 feedback, decoded by dpx_bridge.c (seq.c, nothing here
  * touches audio, the sequencer, or any MIDI). 32 steps, 8 columns x 4 rows, in the order dpx.steps[] already uses
- * (the script's own step order). Convention the author asked for (2026-12-15): a filled cell is a step with a
- * note, glide or tie (dpx.steps[i].type != 0: the velocity on it does not matter here, only whether it plays
- * something); an empty cell is OFF. The playing cursor (dpx.cur_step, which the script's continuous chenillard
- * advances even over a disabled step) is that same cell in inverted video, the monochrome stand-in for the white
- * glow ring the iPhone bridge page draws around it. No colour: this screen (like the rest of Hortator's) uses only
- * the two theme tones C_BG / C_INK. Unlike the rest of the UI it redraws everything on every call rather than
+ * (the script's own step order). A filled cell is a step with a note, glide or tie (dpx.steps[i].type != 0); an
+ * empty cell is OFF. The playing cursor (dpx.cur_step, which the script's continuous chenillard advances even over
+ * a disabled step) is that same cell in inverted video, the monochrome stand-in for the white glow ring the iPhone
+ * bridge page draws around it. No colour: this screen (like the rest of Hortator's) uses only the two theme tones
+ * C_BG / C_INK. Several pages (2026-12-15, at the author's request, like yesterday's iPhone bridge page's tabs):
+ * STEPS (just the grid, above), NOTES (the note name each playing step last had, DPX_PG_NOTES), VELO / GATE / CC A /
+ * CC B / CC C (that field's 0-127 value on each active step). ui.dpx_page picks the page; SELECT turns it while the
+ * screen is up (ui_input.c dpx_panel, ui_tools.c). A step shows a value only once it has actually played since boot
+ * (NOTES especially: an active step set only by an EDIT packet, never played, has no real pitch yet and shows
+ * nothing rather than a stale 0 / "C-1"). Unlike the rest of the UI it redraws everything on every call rather than
  * tracking damage (ui.force, rg_damage): simplest first pass for a screen only up while the chord is held; revisit
  * if that turns out too slow once it can be measured on real hardware. Host-tested only for the CC decoding that
- * feeds it (tests/dpx_bridge_test.c); this function itself has not been built or seen on a screen, real or
- * simulated (the project's own web simulator does not simulate MIDI input: docs/dpx_bridge/PLAN.md). */
+ * feeds it (tests/dpx_bridge_test.c) and the chord / toggle / page switch (tests/sim_dpx_test.c, simulator only);
+ * this function itself has not been seen on a screen, real or simulated (no pixel-level test). */
+static const char *const DPX_PG_NAME[DPX_PG_COUNT] = {
+    "DPX STEPS", "DPX NOTES", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C"
+};
+/* the text a cell shows on the current page, or b[0]=0 for nothing (STEPS, or a step that has no value yet) */
+static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
+{
+    const dpx_step_t *s = &dpx.steps[i];
+    int32_t nn;
+    b[0] = 0;
+    if (ui.dpx_page == DPX_PG_STEPS || s->type == 0u)
+        return;
+    switch (ui.dpx_page) {
+    case DPX_PG_NOTES:
+        if (!s->played)                             /* set only by a real PLAY packet (CC109): dpx_bridge.c */
+            return;
+        nn = s->pitch;
+        str_cpy(b, N_NOTE[(uint32_t)nn % 12u], sz);
+        fmt_int(b + str_len(b), nn / 12 - 1);
+        return;
+    case DPX_PG_VELO: fmt_int(b, s->velocity); return;
+    case DPX_PG_GATE: fmt_int(b, s->gate); return;
+    case DPX_PG_CCA:  fmt_int(b, s->cc_a); return;
+    case DPX_PG_CCB:  fmt_int(b, s->cc_b); return;
+    case DPX_PG_CCC:  fmt_int(b, s->cc_c); return;
+    default: return;
+    }
+}
 static void draw_dpx_bridge(void)
 {
     uint32_t i;
     lcd_fill(0, 0, 240, 240, C_BG);
     lcd_fill(0, 0, 240, 17, C_INK);
-    draw_text_box(0, 3, 240, &FONT_S, "DATAPHYSIX", C_BG, 1);
+    draw_text_box(0, 3, 240, &FONT_S, DPX_PG_NAME[ui.dpx_page], C_BG, 1);
     for (i = 0; i < DPX_STEPS; i++) {
         uint32_t col = i & 7u, row = i >> 3;
         uint32_t x = col * 30u + 1u, y = 20u + row * 49u + 1u, w = 28u, h = 47u;
         uint32_t active = dpx.steps[i].type != 0u, cur = i == dpx.cur_step;
-        lcd_fill(x, y, w, h, (active != cur) ? C_INK : C_BG);
+        uint16_t bg = (active != cur) ? C_INK : C_BG, ink = (active != cur) ? C_BG : C_INK;
+        char cell[8];
+        lcd_fill(x, y, w, h, bg);
+        dpx_cell_text(cell, sizeof cell, i);
+        if (cell[0]) {
+            int32_t tw = md_text_w(&MD_F3, 1u, cell);
+            md_text((int32_t)x + ((int32_t)w - tw) / 2, (int32_t)y + (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
+        }
     }
     draw_text_box(0, 222, 240, &FONT_S, dpx.bend_on ? "BEND ON" : "BEND OFF", C_INK, 1);
 }
