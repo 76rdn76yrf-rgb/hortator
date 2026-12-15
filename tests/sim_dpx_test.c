@@ -57,12 +57,12 @@ int main(void)
     check("... TOOLS did not also open", !ui.tools);
     check("... the screen drawn is not HOME's", fb_hash() != home_hash);
 
-    sim_dpx_cc(109, 1);                 /* PLAY packet: cur_step (0 so far) gets a note */
+    sim_dpx_cc(15u, 109, 1);                 /* PLAY packet: cur_step (0 so far) gets a note */
     run_ms(20);
     check("step 0 decoded as a note", dpx.steps[0].type == 1u);
     uint32_t with_step0 = fb_hash();
 
-    sim_dpx_cc(108, 5);                 /* chenillard: cursor to step 5, no note implied */
+    sim_dpx_cc(15u, 108, 5);                 /* chenillard: cursor to step 5, no note implied */
     run_ms(20);
     check("cursor moved, step 5 still OFF", dpx.cur_step == 5u && dpx.steps[5].type == 0u);
     check("screen redrawn for the new cursor", fb_hash() != with_step0);
@@ -70,17 +70,17 @@ int main(void)
     check("boots on the STEPS page", ui.dpx_page == DPX_PG_STEPS);
     uint32_t steps_page_hash = fb_hash();
 
-    sim_dpx_cc(108, 0);                  /* chenillard back on step 0 (has a note, no pitch/velocity/CC yet) */
-    sim_dpx_cc(109, 64);                 /* PLAY packet: step 0 plays E4 (MIDI 64) */
-    sim_dpx_cc(112, 100);                /* .. at velocity 100 */
-    sim_dpx_cc(113, 77);                 /* .. CC A 77 */
+    sim_dpx_cc(15u, 108, 0);                  /* chenillard back on step 0 (has a note, no pitch/velocity/CC yet) */
+    sim_dpx_cc(15u, 109, 64);                 /* PLAY packet: step 0 plays E4 (MIDI 64) */
+    sim_dpx_cc(15u, 112, 100);                /* .. at velocity 100 */
+    sim_dpx_cc(15u, 113, 77);                 /* .. CC A 77 */
     run_ms(20);
     check("step 0: a real pitch, velocity, CC A", dpx.steps[0].pitch == 64u && dpx.steps[0].played &&
           dpx.steps[0].velocity == 100u && dpx.steps[0].cc_a == 77u);
 
-    sim_dpx_cc(108, 1);                  /* step 1: a glide (CC110), for the new GLIDE page below */
-    sim_dpx_cc(109, 67);
-    sim_dpx_cc(110, 127);
+    sim_dpx_cc(15u, 108, 1);                  /* step 1: a glide (CC110), for the new GLIDE page below */
+    sim_dpx_cc(15u, 109, 67);
+    sim_dpx_cc(15u, 110, 127);
     run_ms(20);
     check("step 1 decoded as a glide", dpx.steps[1].type == 2u);
 
@@ -102,17 +102,17 @@ int main(void)
     check("SELECT turned again: VELO page, looks different", ui.dpx_page == DPX_PG_VELO && fb_hash() != glide_page_hash);
     uint32_t velo_100_hash = fb_hash();                 /* step 0's velocity is 100 here (set above) */
 
-    sim_dpx_cc(108, 0);
-    sim_dpx_cc(112, 10);                                /* step 0's velocity drops to 10: a much shorter bar */
+    sim_dpx_cc(15u, 108, 0);
+    sim_dpx_cc(15u, 112, 10);                                /* step 0's velocity drops to 10: a much shorter bar */
     run_ms(20);
     check("a lower velocity draws a visibly shorter bar", dpx.steps[0].velocity == 10u && fb_hash() != velo_100_hash);
 
-    sim_dpx_cc(112, 0);                                 /* velocity 0: the author's own test case, nothing drawn */
+    sim_dpx_cc(15u, 112, 0);                                 /* velocity 0: the author's own test case, nothing drawn */
     run_ms(20);
     check("velocity 0: still a step (type unchanged), just no bar", dpx.steps[0].velocity == 0u &&
           dpx.steps[0].type != 0u);
 
-    sim_dpx_cc(112, 100);                                /* restored for the hashes that follow */
+    sim_dpx_cc(15u, 112, 100);                                /* restored for the hashes that follow */
     run_ms(20);
 
     sim_enc(EN_SELECT, -1);
@@ -146,6 +146,23 @@ int main(void)
     sim_enc(EN_PRESET, -1);
     run_ms(20);
     check("PRESET turned back past 9: wraps to channel 16", dpx_bridge_channel() == 15u);
+
+    /* 2026-12-15 fix: sim_dpx_cc() used to ignore its channel argument entirely (always decoded, whatever channel
+     * PRESET was on) -- the author's reported symptom in the browser simulator. Confirm it now really gates on
+     * dpx_bridge_channel(), the same check seq.c's real MIDI path makes. */
+    sim_dpx_cc(15u, 109, 72);                           /* channel 16 (current): should decode */
+    check("channel 16 (current): a CC on it is decoded", dpx.steps[dpx.cur_step].pitch == 72);
+    sim_dpx_cc(8u, 109, 10);                            /* channel 9 (not current): must be ignored */
+    check("channel 9 (not current): a CC on it is ignored", dpx.steps[dpx.cur_step].pitch == 72);
+    sim_enc(EN_PRESET, 1);                              /* PRESET to channel 9 */
+    run_ms(20);
+    check("PRESET now on channel 9", dpx_bridge_channel() == 8u);
+    sim_dpx_cc(8u, 109, 10);                            /* now the current channel: should decode */
+    check("channel 9, now current: a CC on it is decoded", dpx.steps[dpx.cur_step].pitch == 10);
+    sim_dpx_cc(15u, 109, 72);                           /* channel 16, no longer current: must be ignored */
+    check("channel 16, no longer current: a CC on it is ignored", dpx.steps[dpx.cur_step].pitch == 10);
+    { int32_t guard = 0; while (dpx_bridge_channel() != 15u && guard++ < 16) { sim_enc(EN_PRESET, 1); run_ms(20); } }
+    check("PRESET back to channel 16, so later checks are unaffected", dpx_bridge_channel() == 15u);
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);

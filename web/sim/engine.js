@@ -53,8 +53,9 @@ export class Fm1Sim {
 
   btn(label, down) { this.x.sim_btn(label, down ? 1 : 0); }   // label: panel.c B_FX .. B_OCTUP
   key(n, down) { this.x.sim_key(n, down ? 1 : 0); }           // note key 0 (F3) .. 26 (G5)
-  dpxCc(cc, v) { this.x.sim_dpx_cc(cc, v); }                  // DATAPHYSIX bridge test harness: a channel 16 CC
-                                                               // (108-126), from Web MIDI (dpx_midi.js) or by hand
+  dpxCc(ch, cc, v) { this.x.sim_dpx_cc(ch, cc, v); }          // DATAPHYSIX bridge test harness: a CC (108-126) on
+                                                               // 0-indexed channel ch (8..15 = channel 9..16), from
+                                                               // Web MIDI (dpx_midi.js) or by hand
   enc(role, steps) { this.x.sim_enc(role, steps); }           // role: EN_SELECT .. EN_K4, + = clockwise
   master(v) { this.x.sim_master(Math.max(0, Math.min(1023, Math.round(v)))); }
   releaseAll() {

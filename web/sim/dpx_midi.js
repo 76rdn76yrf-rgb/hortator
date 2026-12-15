@@ -10,15 +10,25 @@
 // to its own IAC bus / virtual port so their channel-16 feedback doesn't merge into one unreadable stream, this
 // file now listens to exactly ONE input port at a time -- never all of them -- so the bridge screen always shows
 // a single, coherent sequence: whichever one the author picks from the small port menu this file adds to the page.
+//
+// 2026-12-15 (fix): this used to hardcode channel 16 (`(status & 0x0F) !== 15`) and drop everything else, from
+// before DATAPHYSIX instances could pick their own bridge channel (9-16, "Pont Canal" / PRESET on the firmware
+// side). That made the PRESET channel selector a no-op in this browser simulator: only channel 16 ever reached
+// here, and sim_dpx_cc() on the C side used to ignore channel entirely too (see tests/sim_core.c), so whatever
+// got through was shown regardless of which channel PRESET was tuned to. Now every channel 9-16 is let through,
+// tagged with its real channel, and the firmware's own dpx_bridge_channel() check (seq.c, exercised here through
+// sim_dpx_cc(ch, cc, v)) decides whether it's the one currently being watched -- exactly as on real hardware.
 const CC_LO = 108, CC_HI = 126;                         // dpx_bridge.c's own range; anything else is ignored here
 const PREF_KEY = 'dpxMidiPortId';
 
 function onCC(send) {
   return e => {
     const [status, cc, value] = e.data;
-    if ((status & 0xF0) !== 0xB0 || (status & 0x0F) !== 15) return;   // channel 16 CC only (DATAPHYSIX's own)
+    if ((status & 0xF0) !== 0xB0) return;
+    const ch = status & 0x0F;                           // 0-indexed: 8..15 = MIDI channel 9..16
+    if (ch < 8 || ch > 15) return;
     if (cc < CC_LO || cc > CC_HI) return;
-    send({ t: 'dpxcc', cc, value });
+    send({ t: 'dpxcc', ch, cc, value });
   };
 }
 
