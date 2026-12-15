@@ -3095,13 +3095,6 @@ static void draw_dpx_bridge(void)
             ink = C_INK;
         }
         cv_begin(w, h, bg);
-        cv_rect(0, 0, (int32_t)w, 1, C_INK);               /* a thin frame on every cell (2026-12-15, at the
-                                                             * author's request): an OFF cell is the same colour as
-                                                             * the screen behind it, so without this outline all 32
-                                                             * of them look like they aren't there at all */
-        cv_rect(0, (int32_t)h - 1, (int32_t)w, 1, C_INK);
-        cv_rect(0, 0, 1, (int32_t)h, C_INK);
-        cv_rect((int32_t)w - 1, 0, 1, (int32_t)h, C_INK);
         if (barv >= 0) {
             int32_t ih = (int32_t)h - 2, bh = barv * ih / 127;
             if (bh > 0)
@@ -3109,6 +3102,19 @@ static void draw_dpx_bridge(void)
         } else if (cell[0]) {
             int32_t tw = md_text_w(&MD_F3, 1u, cell);
             md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
+        }
+        {                                                   /* the frame, drawn last so it always shows over a bar
+                                                             * (2026-12-15): on the bar pages the chenillard used to
+                                                             * look like it "skipped" a step with a value, since its
+                                                             * only mark there (the active/cursor bg/ink swap above)
+                                                             * is overridden for those pages; a thicker frame on the
+                                                             * playing step, drawn after its bar, reads at any value
+                                                             * including a full one, on every page alike */
+            int32_t bt = cur ? 2 : 1;
+            cv_rect(0, 0, (int32_t)w, bt, C_INK);
+            cv_rect(0, (int32_t)h - bt, (int32_t)w, bt, C_INK);
+            cv_rect(0, 0, bt, (int32_t)h, C_INK);
+            cv_rect((int32_t)w - bt, 0, bt, (int32_t)h, C_INK);
         }
         cv_blit(x, y);
     }
