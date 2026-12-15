@@ -3042,12 +3042,25 @@ static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
         else if (s->type == 3u)
             str_cpy(b, "TIE", sz);
         return;
-    case DPX_PG_VELO: fmt_int(b, s->velocity); return;
-    case DPX_PG_GATE: fmt_int(b, s->gate); return;
-    case DPX_PG_CCA:  fmt_int(b, s->cc_a); return;
-    case DPX_PG_CCB:  fmt_int(b, s->cc_b); return;
-    case DPX_PG_CCC:  fmt_int(b, s->cc_c); return;
-    default: return;
+    default: return;         /* VELO/GATE/CC A/B/C: no text, dpx_cell_bar below draws them as a bar instead */
+    }
+}
+
+/* VELO/GATE/CC A/B/C's value (0-127), or -1 for a page/step that has none (dpx_cell_text's cases above still run
+ * for those): the author's own request (2026-12-15), in his words, "la hauteur de chaque step reflète la valeur" --
+ * 0 draws nothing, 127 fills the cell, same spirit as the iPhone bridge page's bars */
+static int32_t dpx_cell_bar(uint32_t i)
+{
+    const dpx_step_t *s = &dpx.steps[i];
+    if (s->type == 0u)
+        return -1;
+    switch (ui.dpx_page) {
+    case DPX_PG_VELO: return s->velocity;
+    case DPX_PG_GATE: return s->gate;
+    case DPX_PG_CCA:  return s->cc_a;
+    case DPX_PG_CCB:  return s->cc_b;
+    case DPX_PG_CCC:  return s->cc_c;
+    default: return -1;
     }
 }
 static void draw_dpx_bridge(void)
@@ -3068,6 +3081,7 @@ static void draw_dpx_bridge(void)
         uint32_t active = dpx.steps[i].type != 0u, cur = i == dpx.cur_step;
         uint16_t bg = (active != cur) ? C_INK : C_BG, ink = (active != cur) ? C_BG : C_INK;
         char cell[8];
+        int32_t barv = dpx_cell_bar(i);
         dpx_cell_text(cell, sizeof cell, i);
         cv_begin(w, h, bg);
         cv_rect(0, 0, (int32_t)w, 1, C_INK);               /* a thin frame on every cell (2026-12-15, at the
@@ -3077,7 +3091,11 @@ static void draw_dpx_bridge(void)
         cv_rect(0, (int32_t)h - 1, (int32_t)w, 1, C_INK);
         cv_rect(0, 0, 1, (int32_t)h, C_INK);
         cv_rect((int32_t)w - 1, 0, 1, (int32_t)h, C_INK);
-        if (cell[0]) {
+        if (barv >= 0) {
+            int32_t ih = (int32_t)h - 2, bh = barv * ih / 127;
+            if (bh > 0)
+                cv_rect(1, (int32_t)h - 1 - bh, (int32_t)w - 2, bh, ink);
+        } else if (cell[0]) {
             int32_t tw = md_text_w(&MD_F3, 1u, cell);
             md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
         }

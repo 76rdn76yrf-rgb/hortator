@@ -100,6 +100,20 @@ int main(void)
     sim_enc(EN_SELECT, 1);
     run_ms(20);
     check("SELECT turned again: VELO page, looks different", ui.dpx_page == DPX_PG_VELO && fb_hash() != glide_page_hash);
+    uint32_t velo_100_hash = fb_hash();                 /* step 0's velocity is 100 here (set above) */
+
+    sim_dpx_cc(108, 0);
+    sim_dpx_cc(112, 10);                                /* step 0's velocity drops to 10: a much shorter bar */
+    run_ms(20);
+    check("a lower velocity draws a visibly shorter bar", dpx.steps[0].velocity == 10u && fb_hash() != velo_100_hash);
+
+    sim_dpx_cc(112, 0);                                 /* velocity 0: the author's own test case, nothing drawn */
+    run_ms(20);
+    check("velocity 0: still a step (type unchanged), just no bar", dpx.steps[0].velocity == 0u &&
+          dpx.steps[0].type != 0u);
+
+    sim_dpx_cc(112, 100);                                /* restored for the hashes that follow */
+    run_ms(20);
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);
