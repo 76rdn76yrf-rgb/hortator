@@ -67,7 +67,7 @@ int main(void)
     check("cursor moved, step 5 still OFF", dpx.cur_step == 5u && dpx.steps[5].type == 0u);
     check("screen redrawn for the new cursor", fb_hash() != with_step0);
 
-    check("boots on the STEPS page", ui.dpx_page == DPX_PG_STEPS);
+    check("boots on the STEPS page", dpx_bridge_page() == DPX_PG_STEPS);
     uint32_t steps_page_hash = fb_hash();
 
     sim_dpx_cc(15u, 108, 0);                  /* chenillard back on step 0 (has a note, no pitch/velocity/CC yet) */
@@ -86,20 +86,20 @@ int main(void)
 
     sim_enc(EN_SELECT, 1);               /* SELECT: the bridge screen's own pages now (not HOME's) */
     run_ms(20);
-    check("SELECT turned: NOTES page", ui.dpx_page == DPX_PG_NOTES);
+    check("SELECT turned: NOTES page", dpx_bridge_page() == DPX_PG_NOTES);
     check("NOTES page looks different from STEPS", fb_hash() != steps_page_hash);
     check("... and TOOLS did not open (SELECT otherwise free)", !ui.tools);
     uint32_t notes_page_hash = fb_hash();
 
     sim_enc(EN_SELECT, 1);
     run_ms(20);
-    check("SELECT turned again: GLIDE page, looks different", ui.dpx_page == DPX_PG_GLIDE &&
+    check("SELECT turned again: GLIDE page, looks different", dpx_bridge_page() == DPX_PG_GLIDE &&
           fb_hash() != notes_page_hash);
     uint32_t glide_page_hash = fb_hash();
 
     sim_enc(EN_SELECT, 1);
     run_ms(20);
-    check("SELECT turned again: VELO page, looks different", ui.dpx_page == DPX_PG_VELO && fb_hash() != glide_page_hash);
+    check("SELECT turned again: VELO page, looks different", dpx_bridge_page() == DPX_PG_VELO && fb_hash() != glide_page_hash);
     uint32_t velo_100_hash = fb_hash();                 /* step 0's velocity is 100 here (set above) */
 
     sim_dpx_cc(15u, 108, 0);
@@ -117,15 +117,15 @@ int main(void)
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);
-    check("SELECT turned back: GLIDE page again", ui.dpx_page == DPX_PG_GLIDE);
+    check("SELECT turned back: GLIDE page again", dpx_bridge_page() == DPX_PG_GLIDE);
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);
-    check("SELECT turned back: NOTES page again", ui.dpx_page == DPX_PG_NOTES);
+    check("SELECT turned back: NOTES page again", dpx_bridge_page() == DPX_PG_NOTES);
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);
-    check("SELECT turned back to STEPS", ui.dpx_page == DPX_PG_STEPS);
+    check("SELECT turned back to STEPS", dpx_bridge_page() == DPX_PG_STEPS);
 
     check("boots listening to channel 16 (index 15)", dpx_bridge_channel() == 15u);
     sim_enc(EN_PRESET, 1);                              /* several DATAPHYSIX instances, one bridge channel each
@@ -133,7 +133,7 @@ int main(void)
                                                          * SELECT's pages */
     run_ms(20);
     check("PRESET turned: wraps from 16 to channel 9", dpx_bridge_channel() == 8u);
-    check("... SELECT's page is untouched", ui.dpx_page == DPX_PG_STEPS);
+    check("... SELECT's page is untouched", dpx_bridge_page() == DPX_PG_STEPS);
 
     sim_enc(EN_PRESET, 1);
     run_ms(20);
@@ -167,7 +167,7 @@ int main(void)
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);
-    check("SELECT turned back past STEPS: wraps to CC C (the last page)", ui.dpx_page == DPX_PG_CCC);
+    check("SELECT turned back past STEPS: wraps to CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
 
     sim_btn(B_GLO, 0);                  /* a toggle (2026-12-15): letting go of either button on its own leaves the
                                           * screen exactly as it was, so it can stay up while he plays */
@@ -208,6 +208,24 @@ int main(void)
      * ui.dpx_bridge owns the panel (ui_input.c), and the screen was just closed above. */
     sim_dpx_cc(7u, 127, 127);
     check("CC127 works with the bridge screen closed too: back to channel 16", dpx_bridge_channel() == 15u);
+
+    /* 2026-12-16: CC100, same idea, for the page instead of the channel -- a second knob on the same remote
+     * (the author's Roland S1: CC3/LFO -> page, CC12/Waveform -> channel, via CC100/CC127). Also decoded on ANY
+     * channel, also works with the bridge screen closed, and does NOT clear the displayed steps (only the field
+     * shown changes, not which sequence). */
+    sim_dpx_cc(2u, 100, 0);                             /* channel 3 (arbitrary): index 0, STEPS */
+    check("CC100 value 0: STEPS", dpx_bridge_page() == DPX_PG_STEPS);
+    sim_dpx_cc(2u, 100, 127);                           /* index 7, the last page */
+    check("CC100 value 127: CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
+    sim_dpx_cc(2u, 100, 64);                            /* a mid-range value */
+    check("CC100 mid-value: a middle page", dpx_bridge_page() == 64u * (DPX_PG_COUNT - 1u) / 127u);
+    check("CC100 never touched the channel", dpx_bridge_channel() == 15u);
+    sim_dpx_cc(15u, 109, 42);                           /* ordinary bridge data, still on the watched channel */
+    check("switching page kept the steps: pitch still there", dpx.steps[0].pitch == 42u);
+    sim_dpx_cc(2u, 100, 0);
+    check("CC100 back to STEPS", dpx_bridge_page() == DPX_PG_STEPS);
+    check("...and the step data is still there (page switch doesn't clear, unlike channel switch)",
+          dpx.steps[0].pitch == 42u);
 
     printf(fails ? "sim_dpx_test: %d FAILED\n" : "sim_dpx_test: all ok\n", fails);
     return fails ? 1 : 0;

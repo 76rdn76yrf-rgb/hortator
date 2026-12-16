@@ -1334,7 +1334,7 @@ static void ui_input(void)
         if ((pressed >> panel.btn[B_PLAY]) & 1u)
             play_press();
         if ((s = panel_enc(EN_SELECT)) != 0)
-            ui.dpx_page = (uint8_t)((ui.dpx_page + DPX_PG_COUNT + (s > 0 ? 1 : -1)) % DPX_PG_COUNT);
+            dpx_bridge_cycle_page(s);
         if ((s = panel_enc(EN_PRESET)) != 0)
             dpx_bridge_cycle_channel(s);
         enc_drop();

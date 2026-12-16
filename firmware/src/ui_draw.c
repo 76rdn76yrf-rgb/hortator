@@ -3008,7 +3008,7 @@ static void draw_columns(void)
  * bridge page draws around it. No colour: this screen (like the rest of Hortator's) uses only the two theme tones
  * C_BG / C_INK. Several pages (2026-12-15, at the author's request, like yesterday's iPhone bridge page's tabs):
  * STEPS (just the grid, above), NOTES (the note name each playing step last had, DPX_PG_NOTES), VELO / GATE / CC A /
- * CC B / CC C (that field's 0-127 value on each active step). ui.dpx_page picks the page; SELECT turns it while the
+ * CC B / CC C (that field's 0-127 value on each active step). dpx_bridge_page() picks the page; SELECT turns it while the
  * screen is up (ui_input.c dpx_panel, ui_tools.c). A step shows a value only once it has actually played since boot
  * (NOTES especially: an active step set only by an EDIT packet, never played, has no real pitch yet and shows
  * nothing rather than a stale 0 / "C-1"). Unlike the rest of the UI it redraws everything on every call rather than
@@ -3025,9 +3025,9 @@ static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
     const dpx_step_t *s = &dpx.steps[i];
     int32_t nn;
     b[0] = 0;
-    if (ui.dpx_page == DPX_PG_STEPS || s->type == 0u)
+    if (dpx_bridge_page() == DPX_PG_STEPS || s->type == 0u)
         return;
-    switch (ui.dpx_page) {
+    switch (dpx_bridge_page()) {
     case DPX_PG_NOTES:
         if (!s->played)                             /* set only by a real PLAY packet (CC109): dpx_bridge.c */
             return;
@@ -3054,7 +3054,7 @@ static int32_t dpx_cell_bar(uint32_t i)
     const dpx_step_t *s = &dpx.steps[i];
     if (s->type == 0u)
         return -1;
-    switch (ui.dpx_page) {
+    switch (dpx_bridge_page()) {
     case DPX_PG_VELO: return s->velocity;
     case DPX_PG_GATE: return s->gate;
     case DPX_PG_CCA:  return s->cc_a;
@@ -3068,7 +3068,7 @@ static void draw_dpx_bridge(void)
     uint32_t i;
     lcd_fill(0, 0, 240, 240, C_BG);
     lcd_fill(0, 0, 240, 17, C_INK);
-    draw_text_box(0, 3, 240, &FONT_S, DPX_PG_NAME[ui.dpx_page], C_BG, 1);
+    draw_text_box(0, 3, 240, &FONT_S, DPX_PG_NAME[dpx_bridge_page()], C_BG, 1);
     cv_oy = 0;                                          /* draw_text_box above leaves the canvas in its own state;
                                                          * md_text (via cv_rect) always draws into it, not the LCD
                                                          * directly, so a cell's text needs its own cv_begin / blit

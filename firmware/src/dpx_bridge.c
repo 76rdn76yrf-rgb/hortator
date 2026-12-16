@@ -49,7 +49,15 @@ static dpx_bridge_t dpx;
  * project: always boots listening to the same channel as before this feature existed. */
 static uint8_t dpx_ch = 15u;
 
+/* which of the bridge's pages is shown (DPX_PG_STEPS/NOTES/.../CCC): kept here, not in ui.dpx_bridge's struct,
+ * because dpx_bridge.c is textually included (via seq.c) before ui.c in the unity build and so cannot name the
+ * ui struct; ui_input.c (SELECT, relative) and the remote CC100 selector below (absolute, any channel) both go
+ * through dpx_bridge_cycle_page() / dpx_bridge_set_page(), and ui_draw.c reads it back with dpx_bridge_page()
+ * (2026-12-16, replacing the former ui.dpx_page field, same storage rules as dpx_ch above) */
+static uint8_t dpx_page;
+
 static uint32_t dpx_bridge_channel(void) { return dpx_ch; }
+static uint32_t dpx_bridge_page(void) { return dpx_page; }
 
 static void dpx_bridge_clear(void)                 /* wipe the displayed step/bend state, e.g. right after a
                                                      * channel switch so a stale picture of a different sequence
@@ -70,6 +78,25 @@ static void dpx_bridge_set_channel(uint32_t idx)   /* idx 0..7 -> channel 9..16,
         idx = 7u;
     dpx_ch = (uint8_t)(8u + idx);
     dpx_bridge_clear();
+}
+
+static void dpx_bridge_set_page(uint32_t idx)      /* idx 0..DPX_PG_COUNT-1, absolute: the remote selector's twin
+                                                     * of dpx_bridge_set_channel above (2026-12-16, same request --
+                                                     * a second Roland S1 knob, this one picking the page instead
+                                                     * of the channel). Does NOT clear dpx: switching page only
+                                                     * changes which field of the SAME steps is shown, nothing is
+                                                     * stale the way a channel switch leaves a different sequence's
+                                                     * data behind. */
+{
+    if (idx > DPX_PG_COUNT - 1u)
+        idx = DPX_PG_COUNT - 1u;
+    dpx_page = (uint8_t)idx;
+}
+
+static void dpx_bridge_cycle_page(int32_t dir)     /* SELECT, relative, wraps -- the bridge screen's own former
+                                                     * direct ui.dpx_page manipulation, moved here (2026-12-16) */
+{
+    dpx_page = (uint8_t)((dpx_page + DPX_PG_COUNT + (dir > 0 ? 1 : -1)) % DPX_PG_COUNT);
 }
 
 static void dpx_bridge_cycle_channel(int32_t dir)
@@ -131,16 +158,23 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
 }
 
 /* called from seq.c's midi_block() for every CC, on any channel, before the generic MIDI LEARN path, and from
- * the browser simulator's sim_dpx_cc() the same way (2026-12-16): CC127 is a remote view-select command, decoded
- * on ANY channel regardless of dpx_bridge_channel() -- it is what picks that channel, so gating it by the very
- * thing it sets would make it unusable. Meant for a small, separate Logic track (its own tiny script, on its own
- * dedicated Roto knob) that just forwards that knob's value as CC127, so the watched channel can be chosen from
- * the Roto without being on any particular DATAPHYSIX sequencer track. Every other CC is still gated by channel as
- * before. Returns 1 if the CC was ours (caller should `continue`), 0 otherwise. */
+ * the browser simulator's sim_dpx_cc() the same way (2026-12-16): CC127 and CC100 are remote selector commands,
+ * decoded on ANY channel regardless of dpx_bridge_channel() -- CC127 picks that channel, so gating it by the very
+ * thing it sets would make it unusable; CC100 picks the page (DPX_PG_STEPS..CCC) the same way, for a second knob
+ * on the same remote (2026-12-16, the author's own idea: a Roland S1, CC3/LFO -> page, CC12/Waveform -> channel,
+ * both forwarded as-is by a tiny dedicated Logic script, same spirit as DATAPHYSIX_FM1_VIEW.js). Meant for a small,
+ * separate Logic track that just forwards a knob's value as one of these two CC, so the watched channel and
+ * displayed page can both be chosen without being on any particular DATAPHYSIX sequencer track, and without the
+ * bridge screen needing to be open. Every other CC is still gated by channel as before. Returns 1 if the CC was
+ * ours (caller should `continue`), 0 otherwise. */
 static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
 {
     if (cc == 127u) {
         dpx_bridge_set_channel(v * 7u / 127u);
+        return 1;
+    }
+    if (cc == 100u) {
+        dpx_bridge_set_page(v * (DPX_PG_COUNT - 1u) / 127u);
         return 1;
     }
     return ch == dpx_bridge_channel() ? dpx_bridge_cc(cc, v) : 0;

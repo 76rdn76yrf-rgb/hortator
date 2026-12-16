@@ -19,10 +19,15 @@
 // tagged with its real channel, and the firmware's own dpx_bridge_channel() check (seq.c, exercised here through
 // sim_dpx_cc(ch, cc, v)) decides whether it's the one currently being watched -- exactly as on real hardware.
 const CC_LO = 108, CC_HI = 126;                         // dpx_bridge.c's per-channel bridge data range
-const CC_VIEW_SELECT = 127;                             // remote view-select (2026-12-16): decoded on ANY channel,
-                                                         // from a small separate Logic track forwarding one Roto
-                                                         // knob, independent of channel 9-16 or any DATAPHYSIX
-                                                         // instance -- see dpx_bridge.c's dpx_bridge_cc_any()
+const CC_CHANNEL_SELECT = 127;                          // remote channel-select (2026-12-16): decoded on ANY
+                                                         // channel, from a small separate Logic track forwarding
+                                                         // one Roto/S1 knob, independent of channel 9-16 or any
+                                                         // DATAPHYSIX instance -- see dpx_bridge.c's
+                                                         // dpx_bridge_cc_any()
+const CC_PAGE_SELECT = 100;                             // remote page-select (2026-12-16): same idea, a second
+                                                         // knob (the author's Roland S1: CC3/LFO) picking which
+                                                         // bridge page is shown instead of which channel
+const REMOTE_SELECT = [CC_CHANNEL_SELECT, CC_PAGE_SELECT];
 const PREF_KEY = 'dpxMidiPortId';
 
 function onCC(send) {
@@ -30,7 +35,7 @@ function onCC(send) {
     const [status, cc, value] = e.data;
     if ((status & 0xF0) !== 0xB0) return;
     const ch = status & 0x0F;                           // 0-indexed: 8..15 = MIDI channel 9..16
-    if (cc === CC_VIEW_SELECT) { send({ t: 'dpxcc', ch, cc, value }); return; }
+    if (REMOTE_SELECT.includes(cc)) { send({ t: 'dpxcc', ch, cc, value }); return; }
     if (ch < 8 || ch > 15) return;
     if (cc < CC_LO || cc > CC_HI) return;
     send({ t: 'dpxcc', ch, cc, value });
