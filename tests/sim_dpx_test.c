@@ -190,15 +190,25 @@ int main(void)
     run_ms(20);
     check("both let go after closing: still closed", !ui.dpx_bridge);
 
-    /* 2026-12-16: remote view-select, CC127, decoded on ANY channel regardless of dpx_bridge_channel() -- for a
-     * small separate Logic track that just forwards one Roto knob, so the watched channel can be picked without
-     * being on any particular DATAPHYSIX sequencer track. */
+    /* 2026-12-16: remote view-select, CC127, for a small separate Logic track that just forwards one Roto/S1
+     * knob, so the watched channel can be picked without being on any particular DATAPHYSIX sequencer track.
+     * Restricted to channel 16 ONLY (ch == 15u), not "any channel" as first built: see the long comment on
+     * dpx_bridge_cc_any() in dpx_bridge.c for why (channel 11's own LED chase, and channel 13's RANDOM CC A/B/C,
+     * both send real CC100 traffic on their own channels for entirely unrelated reasons -- a channel-agnostic
+     * check can't tell the difference and was hijacking the page the instant the sequence played). CC127 itself
+     * turned out to be safe either way (nothing else in the script ever sends it), but the fix applies the same
+     * channel-16 gate to both commands, so neither depends on being individually lucky. */
     check("channel still 16 before any remote select", dpx_bridge_channel() == 15u);
-    sim_dpx_cc(0u, 127, 0);                             /* channel 1 (arbitrary, untouched by this feature): index 0 */
-    check("CC127 on channel 1 still moves the view: channel 9", dpx_bridge_channel() == 8u);
-    sim_dpx_cc(3u, 127, 127);                            /* channel 4 (still arbitrary): index 7 */
-    check("CC127 on channel 4: channel 16", dpx_bridge_channel() == 15u);
-    sim_dpx_cc(5u, 127, 64);                             /* a mid-range value, yet another channel */
+    sim_dpx_cc(0u, 127, 0);                             /* channel 1, NOT 16: must be ignored now */
+    check("CC127 on channel 1 (not 16) is ignored", dpx_bridge_channel() == 15u);
+    sim_dpx_cc(10u, 127, 64);                            /* channel 11, NOT 16: must be ignored (the LED chase's
+                                                           * own channel -- the exact collision the author hit) */
+    check("CC127 on channel 11 (not 16) is ignored", dpx_bridge_channel() == 15u);
+    sim_dpx_cc(15u, 127, 0);                             /* channel 16, index 0 */
+    check("CC127 on channel 16 moves the view: channel 9", dpx_bridge_channel() == 8u);
+    sim_dpx_cc(15u, 127, 127);                           /* channel 16, index 7 */
+    check("CC127 on channel 16, value 127: channel 16", dpx_bridge_channel() == 15u);
+    sim_dpx_cc(15u, 127, 64);                            /* channel 16, a mid-range value */
     check("CC127 mid-value: a middle channel", dpx_bridge_channel() == 8u + (64u * 7u / 127u));
     sim_dpx_cc(15u, 109, 55);                            /* a normal bridge CC on the channel now being watched */
     check("ordinary bridge data still works after a remote select", dpx.steps[0].pitch == 55u
@@ -206,23 +216,29 @@ int main(void)
     /* CC127 works even with the bridge screen closed (as it must, since its whole point is picking the channel
      * without opening any screen) -- PRESET itself would not, here, since EN_PRESET is only read while
      * ui.dpx_bridge owns the panel (ui_input.c), and the screen was just closed above. */
-    sim_dpx_cc(7u, 127, 127);
+    sim_dpx_cc(15u, 127, 127);
     check("CC127 works with the bridge screen closed too: back to channel 16", dpx_bridge_channel() == 15u);
 
     /* 2026-12-16: CC100, same idea, for the page instead of the channel -- a second knob on the same remote
-     * (the author's Roland S1: CC3/LFO -> page, CC12/Waveform -> channel, via CC100/CC127). Also decoded on ANY
-     * channel, also works with the bridge screen closed, and does NOT clear the displayed steps (only the field
-     * shown changes, not which sequence). */
-    sim_dpx_cc(2u, 100, 0);                             /* channel 3 (arbitrary): index 0, STEPS */
-    check("CC100 value 0: STEPS", dpx_bridge_page() == DPX_PG_STEPS);
-    sim_dpx_cc(2u, 100, 127);                           /* index 7, the last page */
-    check("CC100 value 127: CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
-    sim_dpx_cc(2u, 100, 64);                            /* a mid-range value */
+     * (the author's Roland S1: CC3/LFO -> page, CC12/Waveform -> channel, via CC100/CC127). Channel 16 only,
+     * same fix as CC127 above (CC100 is the one that actually collided: channel 11's LED chase and channel 13's
+     * RANDOM CC A/B/C push are both CC100, on their own channels). Also works with the bridge screen closed, and
+     * does NOT clear the displayed steps (only the field shown changes, not which sequence). */
+    sim_dpx_cc(10u, 100, 127);                           /* channel 11, NOT 16: the LED chase's own CC + channel,
+                                                           * value 127 (step "ON") -- must be ignored now */
+    check("CC100 on channel 11 (not 16) is ignored", dpx_bridge_page() == DPX_PG_CCC);   /* unchanged from above */
+    sim_dpx_cc(12u, 100, 0);                             /* channel 13, NOT 16: RANDOM CC A/B/C's own channel */
+    check("CC100 on channel 13 (not 16) is ignored", dpx_bridge_page() == DPX_PG_CCC);   /* unchanged from above */
+    sim_dpx_cc(15u, 100, 0);                             /* channel 16: index 0, STEPS */
+    check("CC100 on channel 16, value 0: STEPS", dpx_bridge_page() == DPX_PG_STEPS);
+    sim_dpx_cc(15u, 100, 127);                           /* channel 16: index 7, the last page */
+    check("CC100 on channel 16, value 127: CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
+    sim_dpx_cc(15u, 100, 64);                            /* channel 16: a mid-range value */
     check("CC100 mid-value: a middle page", dpx_bridge_page() == 64u * (DPX_PG_COUNT - 1u) / 127u);
     check("CC100 never touched the channel", dpx_bridge_channel() == 15u);
     sim_dpx_cc(15u, 109, 42);                           /* ordinary bridge data, still on the watched channel */
     check("switching page kept the steps: pitch still there", dpx.steps[0].pitch == 42u);
-    sim_dpx_cc(2u, 100, 0);
+    sim_dpx_cc(15u, 100, 0);
     check("CC100 back to STEPS", dpx_bridge_page() == DPX_PG_STEPS);
     check("...and the step data is still there (page switch doesn't clear, unlike channel switch)",
           dpx.steps[0].pitch == 42u);

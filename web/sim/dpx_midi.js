@@ -19,15 +19,20 @@
 // tagged with its real channel, and the firmware's own dpx_bridge_channel() check (seq.c, exercised here through
 // sim_dpx_cc(ch, cc, v)) decides whether it's the one currently being watched -- exactly as on real hardware.
 const CC_LO = 108, CC_HI = 126;                         // dpx_bridge.c's per-channel bridge data range
-const CC_CHANNEL_SELECT = 127;                          // remote channel-select (2026-12-16): decoded on ANY
-                                                         // channel, from a small separate Logic track forwarding
-                                                         // one Roto/S1 knob, independent of channel 9-16 or any
-                                                         // DATAPHYSIX instance -- see dpx_bridge.c's
+const CC_CHANNEL_SELECT = 127;                          // remote channel-select, from a small separate Logic track
+                                                         // forwarding one Roto/S1 knob, independent of whichever
+                                                         // channel 9-16 is currently watched -- see dpx_bridge.c's
                                                          // dpx_bridge_cc_any()
-const CC_PAGE_SELECT = 100;                             // remote page-select (2026-12-16): same idea, a second
-                                                         // knob (the author's Roland S1: CC3/LFO) picking which
-                                                         // bridge page is shown instead of which channel
+const CC_PAGE_SELECT = 100;                             // remote page-select: same idea, a second knob (the
+                                                         // author's Roland S1: CC3/LFO) picking which bridge page
+                                                         // is shown instead of which channel
 const REMOTE_SELECT = [CC_CHANNEL_SELECT, CC_PAGE_SELECT];
+const REMOTE_SELECT_CH = 15;                            // 2026-12-16 fix: these two are restricted to channel 16
+                                                         // ONLY (not "any channel" as first built) -- CC100 in
+                                                         // particular collides with DATAPHYSIX_ROTO_CONTROL.js's
+                                                         // own channel-11 LED chase and channel-13 RANDOM CC ABC,
+                                                         // which hijacked the page the instant the sequence played
+                                                         // (see dpx_bridge.c's dpx_bridge_cc_any() for the story)
 const PREF_KEY = 'dpxMidiPortId';
 
 function onCC(send) {
@@ -35,7 +40,7 @@ function onCC(send) {
     const [status, cc, value] = e.data;
     if ((status & 0xF0) !== 0xB0) return;
     const ch = status & 0x0F;                           // 0-indexed: 8..15 = MIDI channel 9..16
-    if (REMOTE_SELECT.includes(cc)) { send({ t: 'dpxcc', ch, cc, value }); return; }
+    if (REMOTE_SELECT.includes(cc)) { if (ch === REMOTE_SELECT_CH) send({ t: 'dpxcc', ch, cc, value }); return; }
     if (ch < 8 || ch > 15) return;
     if (cc < CC_LO || cc > CC_HI) return;
     send({ t: 'dpxcc', ch, cc, value });

@@ -158,24 +158,33 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
 }
 
 /* called from seq.c's midi_block() for every CC, on any channel, before the generic MIDI LEARN path, and from
- * the browser simulator's sim_dpx_cc() the same way (2026-12-16): CC127 and CC100 are remote selector commands,
- * decoded on ANY channel regardless of dpx_bridge_channel() -- CC127 picks that channel, so gating it by the very
- * thing it sets would make it unusable; CC100 picks the page (DPX_PG_STEPS..CCC) the same way, for a second knob
- * on the same remote (2026-12-16, the author's own idea: a Roland S1, CC3/LFO -> page, CC12/Waveform -> channel,
- * both forwarded as-is by a tiny dedicated Logic script, same spirit as DATAPHYSIX_FM1_VIEW.js). Meant for a small,
- * separate Logic track that just forwards a knob's value as one of these two CC, so the watched channel and
- * displayed page can both be chosen without being on any particular DATAPHYSIX sequencer track, and without the
- * bridge screen needing to be open. Every other CC is still gated by channel as before. Returns 1 if the CC was
- * ours (caller should `continue`), 0 otherwise. */
+ * the browser simulator's sim_dpx_cc() the same way: CC127 and CC100 are remote selector commands, independent of
+ * dpx_bridge_channel() -- CC127 picks that very channel, so gating it by the thing it sets would make it unusable;
+ * CC100 picks the page (DPX_PG_STEPS..CCC) the same way, for a second knob on the same remote (2026-12-16, the
+ * author's own idea: a Roland S1, CC3/LFO -> page, CC12/Waveform -> channel, both forwarded as-is by a tiny
+ * dedicated Logic script, same spirit as DATAPHYSIX_FM1_VIEW.js). BUT (2026-12-16, same day, a real bug the author
+ * hit at once): independent of dpx_bridge_channel() does NOT mean independent of the WIRE channel too -- CC100 in
+ * particular is already in heavy use elsewhere in DATAPHYSIX_ROTO_CONTROL.js on OTHER channels for entirely
+ * unrelated things (channel 11's own LED chase for the Roto's step buttons, ledChaseStep/ledChaseRestore, sends a
+ * real CC100 at every Play and Stop; channel 13's RANDOM CC A/B/C push is CC100 too) -- none of that is remotely
+ * related to this bridge, but a channel-agnostic check can't tell the difference, so it was hijacking the page the
+ * instant the sequence played a note. CC127 happened to be safe by luck (truly unused anywhere else in that
+ * script, on any channel), but nothing else in the 0-126 range can be trusted the same way; this family of
+ * commands is dedicated to channel 16, same convention as the DATAPHYSIX_FM1_VIEW.js / DATAPHYSIX_S1_VIEW.js
+ * tracks that send them, and gating them there removes the ambiguity instead of hoping for another lucky number.
+ * Every other CC is still gated by dpx_bridge_channel() as before. Returns 1 if the CC was ours (caller should
+ * `continue`), 0 otherwise. */
 static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
 {
-    if (cc == 127u) {
-        dpx_bridge_set_channel(v * 7u / 127u);
-        return 1;
-    }
-    if (cc == 100u) {
-        dpx_bridge_set_page(v * (DPX_PG_COUNT - 1u) / 127u);
-        return 1;
+    if (ch == 15u) {                                    /* channel 16 only, regardless of dpx_bridge_channel() */
+        if (cc == 127u) {
+            dpx_bridge_set_channel(v * 7u / 127u);
+            return 1;
+        }
+        if (cc == 100u) {
+            dpx_bridge_set_page(v * (DPX_PG_COUNT - 1u) / 127u);
+            return 1;
+        }
     }
     return ch == dpx_bridge_channel() ? dpx_bridge_cc(cc, v) : 0;
 }
