@@ -51,6 +51,27 @@ static uint8_t dpx_ch = 15u;
 
 static uint32_t dpx_bridge_channel(void) { return dpx_ch; }
 
+static void dpx_bridge_clear(void)                 /* wipe the displayed step/bend state, e.g. right after a
+                                                     * channel switch so a stale picture of a different sequence
+                                                     * never lingers (2026-12-16); dpx_ch is a separate static, not
+                                                     * part of dpx, so it survives this untouched */
+{
+    dpx = (dpx_bridge_t){0};
+}
+
+static void dpx_bridge_set_channel(uint32_t idx)   /* idx 0..7 -> channel 9..16, absolute (not relative like
+                                                     * dpx_bridge_cycle_channel below): for a remote selector, e.g.
+                                                     * a Roto knob on its own dedicated Logic track, independent of
+                                                     * whichever DATAPHYSIX instance is loaded (2026-12-16, the
+                                                     * author's request: pick the watched channel from the Roto
+                                                     * without being on a particular sequencer track at all) */
+{
+    if (idx > 7u)
+        idx = 7u;
+    dpx_ch = (uint8_t)(8u + idx);
+    dpx_bridge_clear();
+}
+
 static void dpx_bridge_cycle_channel(int32_t dir)
 {
     int32_t ch = (int32_t)dpx_ch + (dir > 0 ? 1 : -1);
@@ -68,7 +89,7 @@ static void dpx_bridge_cycle_channel(int32_t dir)
      * Same cause on real hardware: a blank screen right after turning PRESET, filling in as the new channel's
      * instance plays or is edited, is the honest state -- there is nothing to show yet, rather than a leftover
      * picture of a different sequence. */
-    dpx = (dpx_bridge_t){0};
+    dpx_bridge_clear();
 }
 
 static uint8_t dpx_decode_type(uint32_t v)         /* mirrors the script's [0,42,85,127][OFF,NOTE,GLIDE,TIE] */
@@ -107,4 +128,20 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     case 126: dpx.steps[dpx.edit_step].type = dpx_decode_type(v); return 1;
     default: return 0;      /* channel 16 but not a DATAPHYSIX CC: let it fall through as before */
     }
+}
+
+/* called from seq.c's midi_block() for every CC, on any channel, before the generic MIDI LEARN path, and from
+ * the browser simulator's sim_dpx_cc() the same way (2026-12-16): CC127 is a remote view-select command, decoded
+ * on ANY channel regardless of dpx_bridge_channel() -- it is what picks that channel, so gating it by the very
+ * thing it sets would make it unusable. Meant for a small, separate Logic track (its own tiny script, on its own
+ * dedicated Roto knob) that just forwards that knob's value as CC127, so the watched channel can be chosen from
+ * the Roto without being on any particular DATAPHYSIX sequencer track. Every other CC is still gated by channel as
+ * before. Returns 1 if the CC was ours (caller should `continue`), 0 otherwise. */
+static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
+{
+    if (cc == 127u) {
+        dpx_bridge_set_channel(v * 7u / 127u);
+        return 1;
+    }
+    return ch == dpx_bridge_channel() ? dpx_bridge_cc(cc, v) : 0;
 }

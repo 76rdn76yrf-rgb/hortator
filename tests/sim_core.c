@@ -147,8 +147,8 @@ void sim_dpx_cc(uint32_t ch, uint32_t cc, uint32_t v)     /* DATAPHYSIX bridge t
                                                           * returning 0) is silently ignored: there is no MIDI LEARN
                                                           * path to fall through to here, unlike on a real channel. */
 {
-    if (ch == dpx_bridge_channel())
-        dpx_bridge_cc(cc, v);
+    dpx_bridge_cc_any(ch, cc, v);   /* 2026-12-16: routed through the same gate as the real firmware's seq.c, so
+                                     * CC127 (remote view-select, any channel) works here too */
 }
 
 void sim_enc(uint32_t role, int32_t steps)                /* role = EN_SELECT .. EN_K4, + = clockwise */

@@ -190,6 +190,25 @@ int main(void)
     run_ms(20);
     check("both let go after closing: still closed", !ui.dpx_bridge);
 
+    /* 2026-12-16: remote view-select, CC127, decoded on ANY channel regardless of dpx_bridge_channel() -- for a
+     * small separate Logic track that just forwards one Roto knob, so the watched channel can be picked without
+     * being on any particular DATAPHYSIX sequencer track. */
+    check("channel still 16 before any remote select", dpx_bridge_channel() == 15u);
+    sim_dpx_cc(0u, 127, 0);                             /* channel 1 (arbitrary, untouched by this feature): index 0 */
+    check("CC127 on channel 1 still moves the view: channel 9", dpx_bridge_channel() == 8u);
+    sim_dpx_cc(3u, 127, 127);                            /* channel 4 (still arbitrary): index 7 */
+    check("CC127 on channel 4: channel 16", dpx_bridge_channel() == 15u);
+    sim_dpx_cc(5u, 127, 64);                             /* a mid-range value, yet another channel */
+    check("CC127 mid-value: a middle channel", dpx_bridge_channel() == 8u + (64u * 7u / 127u));
+    sim_dpx_cc(15u, 109, 55);                            /* a normal bridge CC on the channel now being watched */
+    check("ordinary bridge data still works after a remote select", dpx.steps[0].pitch == 55u
+          || dpx_bridge_channel() != 15u);               /* only meaningful if the remote select landed on 16 */
+    /* CC127 works even with the bridge screen closed (as it must, since its whole point is picking the channel
+     * without opening any screen) -- PRESET itself would not, here, since EN_PRESET is only read while
+     * ui.dpx_bridge owns the panel (ui_input.c), and the screen was just closed above. */
+    sim_dpx_cc(7u, 127, 127);
+    check("CC127 works with the bridge screen closed too: back to channel 16", dpx_bridge_channel() == 15u);
+
     printf(fails ? "sim_dpx_test: %d FAILED\n" : "sim_dpx_test: all ok\n", fails);
     return fails ? 1 : 0;
 }

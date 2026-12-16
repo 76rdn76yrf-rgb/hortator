@@ -710,9 +710,10 @@ static void midi_block(void)
             }
             continue;
         }
-        if (st == 0xB0u && ch == dpx_bridge_channel() && dpx_bridge_cc(d1, d2))  /* DATAPHYSIX feedback, whichever
-                                                                 * channel the bridge screen is tuned to (several
-                                                                 * instances, 2026-12-15): display-only, never
+        if (st == 0xB0u && dpx_bridge_cc_any(ch, d1, d2))  /* DATAPHYSIX feedback, whichever channel the bridge
+                                                                 * screen is tuned to (several instances,
+                                                                 * 2026-12-15), plus the remote view-select CC127
+                                                                 * on any channel (2026-12-16): display-only, never
                                                                  * learned (dpx_bridge.c) */
             continue;
         if (st == 0xB0u) {                          /* a CC, any channel: MIDI LEARN's (midi_learn.c) */
