@@ -59,6 +59,16 @@ static void dpx_bridge_cycle_channel(int32_t dir)
     else if (ch > 15)
         ch = 8;
     dpx_ch = (uint8_t)ch;
+    /* 2026-12-16 (the author's report): without this, switching channel kept showing whatever the PREVIOUS
+     * channel's instance last sent, until that other instance's own next message happened to overwrite every
+     * cell -- which can take a while, or forever, if it isn't currently playing or being edited. The screen
+     * itself redraws every frame regardless (draw_dpx_bridge has no dirty/change gate), so a browser reload
+     * "fixing" it was never really a redraw problem: reloading just reset this same state to zero, and then
+     * looked right only because the instance on the (re-)default channel happened to send something soon after.
+     * Same cause on real hardware: a blank screen right after turning PRESET, filling in as the new channel's
+     * instance plays or is edited, is the honest state -- there is nothing to show yet, rather than a leftover
+     * picture of a different sequence. */
+    dpx = (dpx_bridge_t){0};
 }
 
 static uint8_t dpx_decode_type(uint32_t v)         /* mirrors the script's [0,42,85,127][OFF,NOTE,GLIDE,TIE] */

@@ -157,6 +157,7 @@ int main(void)
     sim_enc(EN_PRESET, 1);                              /* PRESET to channel 9 */
     run_ms(20);
     check("PRESET now on channel 9", dpx_bridge_channel() == 8u);
+    check("switching channel clears the stale pitch left by channel 16, right away", dpx.steps[0].pitch == 0u);
     sim_dpx_cc(8u, 109, 10);                            /* now the current channel: should decode */
     check("channel 9, now current: a CC on it is decoded", dpx.steps[dpx.cur_step].pitch == 10);
     sim_dpx_cc(15u, 109, 72);                           /* channel 16, no longer current: must be ignored */
