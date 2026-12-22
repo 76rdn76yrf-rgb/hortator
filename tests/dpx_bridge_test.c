@@ -98,7 +98,57 @@ int main(void)
     memset(&dpx, 0, sizeof dpx);
     check("an unrelated CC number is reported as not ours", dpx_bridge_cc(50, 127) == 0);
 
-    printf(fails ? "FAILED (%d)\n" : "OK dpx_bridge: PLAY/EDIT/BEND packets decoded per DATAPHYSIX's BRIDGE_CC table\n",
+    /* 8) SONG (2026-12-22, script 20.224): CC80-95 one ASCII char each, space-padded by the script; trailing
+     * spaces are trimmed for display, an embedded space is not */
+    memset(&dpx, 0, sizeof dpx);
+    {
+        const char *padded = "LES CHIENS      "; /* 16 chars, script's own padding for a 10-char name */
+        for (i = 0; i < 16; i++) dpx_bridge_cc(80 + i, (uint32_t)padded[i]);
+    }
+    check("SONG: name trimmed of trailing padding", strcmp(dpx.name, "LES CHIENS") == 0);
+
+    /* 9) SONG: a name that uses the full 16 characters (no trailing space to trim) */
+    memset(&dpx, 0, sizeof dpx);
+    {
+        const char *full = "BRING 1 INTRO...";  /* exactly 16 chars, nothing to trim */
+        for (i = 0; i < 16; i++) dpx_bridge_cc(80 + i, (uint32_t)full[i]);
+    }
+    check("SONG: a full 16-character name needs no trimming", strcmp(dpx.name, "BRING 1 INTRO...") == 0);
+
+    /* 10) SONG: an empty name (every CC80-95 is a space, e.g. SONG_LIB has nothing at this index) gives "" */
+    memset(&dpx, 0, sizeof dpx);
+    for (i = 0; i < 16; i++) dpx_bridge_cc(80 + i, 32);
+    check("SONG: an all-space name decodes to an empty string", dpx.name[0] == 0);
+
+    /* 11) SONG: a single CC80-95 can arrive on its own (e.g. a later partial resend) without disturbing the
+     * rest of the name, and dpx.name reflects the combined state right away, not just at the 16th CC */
+    memset(&dpx, 0, sizeof dpx);
+    {
+        const char *padded = "LES CHIENS      ";
+        for (i = 0; i < 16; i++) dpx_bridge_cc(80 + i, (uint32_t)padded[i]);
+    }
+    dpx_bridge_cc(84, 'X'); /* 5th character: "LES CHIENS" -> "LES XHIENS" */
+    check("SONG: a single later CC updates just its own character", strcmp(dpx.name, "LES XHIENS") == 0);
+
+    /* 12) BPM (CC96 high byte, CC97 low byte, base 128): a realistic tempo and one that needs the high byte */
+    memset(&dpx, 0, sizeof dpx);
+    dpx_bridge_cc(96, 0); dpx_bridge_cc(97, 120);
+    check("BPM: tempo 120 (hi=0, lo=120)", dpx.bpm == 120);
+    dpx_bridge_cc(96, 1); dpx_bridge_cc(97, 54);
+    check("BPM: tempo 182 needs the high byte (hi=1, lo=54)", dpx.bpm == 182);
+
+    /* 13) SONG/BPM are wiped by a channel switch exactly like the step grid (20.216's dpx_bridge_clear), so a
+     * previous instance's name/tempo never lingers on screen after PRESET picks a different one */
+    memset(&dpx, 0, sizeof dpx);
+    {
+        const char *padded = "LES CHIENS      ";
+        for (i = 0; i < 16; i++) dpx_bridge_cc(80 + i, (uint32_t)padded[i]);
+    }
+    dpx_bridge_cc(96, 0); dpx_bridge_cc(97, 118);
+    dpx_bridge_set_channel(2);
+    check("SONG/BPM cleared by a channel switch", dpx.name[0] == 0 && dpx.bpm == 0);
+
+    printf(fails ? "FAILED (%d)\n" : "OK dpx_bridge: PLAY/EDIT/BEND/SONG packets decoded per DATAPHYSIX's BRIDGE_CC table\n",
            fails);
     return fails ? 1 : 0;
 }

@@ -31,6 +31,24 @@ d'origine (lecture seule depuis cette session).
   `BRIDGE_CC` du script Logic (CC108-126 : pas joué, hauteur, glide, tie, vélocité, CC A/B/C, gate,
   BEND, plus le paquet d'édition indépendant de la lecture CC119-126) dans une petite structure d'état
   `dpx_bridge_t`. Ne touche à rien d'autre : pas de son, pas de séquenceur, pur miroir d'affichage.
+- **2026-12-22 : nom du morceau + BPM.** À la demande de l'auteur, après la découverte que le script
+  `DATAPHYSIX_ROTO_CONTROL.js` (dépôt séparé `dataphysix`) n'envoyait jusque-là que la grille de pas et
+  le BEND, aucun texte. Nouvelle version du script (20.224, `bridgeSongFeedback()`) envoie, sur le même
+  canal 16 dédié, plage **CC80-97** (libre, vérifiée comme pour 108-124 en son temps) : CC80-95 un
+  caractère ASCII par CC (nom court du morceau, complété d'espaces à 16 caractères), CC96/97 le BPM
+  courant (poids fort/poids faible, base 128). Décodé ici dans `dpx_bridge_cc()` (`dpx_name_trim()`
+  reconstruit la chaîne affichable à chaque caractère reçu, espaces de fin retirés) et affiché par
+  `ui_draw.c` `draw_dpx_bridge()` sur la ligne de pied d'écran, devant « BEND ON/OFF CH n » existant
+  (dégrade proprement vers l'ancien affichage bend/canal seul si le script est une version antérieure à
+  20.224 ou juste après un changement de canal, `dpx.name` étant alors vide). Effacé par
+  `dpx_bridge_clear()` comme le reste de l'état à chaque changement de canal (PRESET), pour ne jamais
+  laisser le nom ou le tempo d'une autre instance en place. Test étendu `tests/dpx_bridge_test.c`
+  (troncature des espaces de fin, nom qui utilise les 16 caractères, nom vide, caractère isolé reçu
+  après coup, BPM avec et sans octet de poids fort, remise à zéro au changement de canal). **Non
+  vérifié visuellement** : aucune compilation WebAssembly ni affichage réel n'a tourné dans cette
+  session (voir « Ce qui n'est PAS fait » plus bas), donc la largeur réelle de cette ligne sur l'écran
+  240×240 n'est pas confirmée — à revoir une fois le simulateur ou le vrai FM-1 disponibles, la ligne
+  pourrait devoir être raccourcie (BPM seul sans le mot « BPM », nom tronqué plus court, etc.).
 - Branché dans `firmware/src/seq.c`, fonction `midi_block()` : un CC canal 16 passe maintenant par
   `dpx_bridge_cc()` avant le circuit générique MIDI LEARN (qui autrement aurait avalé tous les CC,
   peu importe le canal).

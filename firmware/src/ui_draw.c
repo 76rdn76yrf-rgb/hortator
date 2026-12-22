@@ -3119,8 +3119,19 @@ static void draw_dpx_bridge(void)
         cv_blit(x, y);
     }
     {
-        char foot[20];
-        str_cpy(foot, dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof foot);   /* which of several
+        /* 2026-12-22 (script 20.224): song name + BPM, when the script sends them (dpx.name is "" on an older
+         * script version or before the first SONG packet arrives, e.g. right after a channel switch -- see
+         * dpx_bridge_clear -- so this degrades to the original bend/channel-only line exactly as before) */
+        char foot[48];
+        foot[0] = 0;
+        if (dpx.name[0]) {
+            str_cpy(foot, dpx.name, sizeof foot);
+            str_cpy(foot + str_len(foot), " ", sizeof foot - str_len(foot));
+            fmt_int(foot + str_len(foot), (int32_t)dpx.bpm);
+            str_cpy(foot + str_len(foot), " BPM  ", sizeof foot - str_len(foot));
+        }
+        str_cpy(foot + str_len(foot), dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof foot - str_len(foot));
+                                                                 /* which of several
                                                                  * simultaneous instances this is tuned to
                                                                  * (EN_PRESET, 2026-12-15): channel 9..16 */
         fmt_int(foot + str_len(foot), (int32_t)dpx_bridge_channel() + 1);

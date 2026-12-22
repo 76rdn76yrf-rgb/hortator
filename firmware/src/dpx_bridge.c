@@ -1,20 +1,25 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * DATAPHYSIX bridge (2026 Nicolas Borne / Claude): receives, on MIDI channel 16 (ch == 15 here, 0-indexed), the
  * step-sequencer feedback already sent by src/DATAPHYSIX_ROTO_CONTROL.js (Logic Scripter) on that same channel —
- * see that script's BRIDGE_CC table. Two packet families, exactly mirrored from the script:
+ * see that script's BRIDGE_CC table. Packet families, exactly mirrored from the script:
  *   - PLAY packet (a step actually sounds): CC108 step, 109 pitch, 110 glide, 111 tie, 112 velocity,
  *     113/114/115 CC A/B/C, 124 gate.
  *   - EDIT packet (a knob/button changed a step, played or not): CC119 editStep, 120 editVelocity,
  *     121/122/123 editCCA/B/C, 125 editGate, 126 editType (0 OFF, 42 NOTE, 85 GLIDE, 127 TIE).
  *   - BEND: CC116 value, 117 style, 118 on/off.
+ *   - SONG (2026-12-22, script 20.224, songShortName()/bridgeSongFeedback()): CC80-95, one ASCII character each
+ *     (space-padded to DPX_NAME_LEN by the script, so trailing spaces here are real data, not an artefact -- the
+ *     UI trims them for display), CC96/97 the current tempo, high/low byte base 128 (hi*128+lo).
  * This file only turns those CC into a small state struct (dpx_bridge_t) that a UI screen can read and draw; it does
- * not draw anything itself (see docs/dpx_bridge/PLAN.md for the screen, not yet written) and never touches audio or
- * the sequencer's own state: the FM-1 keeps doing whatever it is doing, this is a passive display-only mirror of
- * what Logic's sequencer is playing. No SetParameter-equivalent, no project data touched.
+ * not draw anything itself except the footer line added for SONG/BPM (ui_draw.c draw_dpx_bridge, see
+ * docs/dpx_bridge/PLAN.md) and never touches audio or the sequencer's own state: the FM-1 keeps doing whatever it
+ * is doing, this is a passive display-only mirror of what Logic's sequencer is playing. No SetParameter-equivalent,
+ * no project data touched.
  * Host-tested only (tests/dpx_bridge_test.c): nothing here has been tried on real hardware yet. */
 #include <stdint.h>
 
 #define DPX_STEPS 32u
+#define DPX_NAME_LEN 16u
 
 /* the bridge screen's pages (ui_input.c dpx_panel turns ui.dpx_page with SELECT; ui_draw.c draw_dpx_bridge reads it,
  * 2026-12-15, at the author's request for a per-field view like yesterday's iPhone bridge page's tabs) */
@@ -37,6 +42,12 @@ typedef struct {
     uint8_t cur_step;          /* last CC108: the playing cursor, advances even on a silent/disabled step */
     uint8_t edit_step;         /* last CC119: which step an edit packet (120-126) refers to */
     uint8_t bend_val, bend_style, bend_on;
+    uint8_t name_raw[DPX_NAME_LEN];   /* CC80-95 as received, one byte per position, space (32) until set */
+    char name[DPX_NAME_LEN + 1u];    /* name_raw with trailing spaces trimmed and a terminator added, recomputed
+                                      * by dpx_name_trim on every CC80-95 (dpx_bridge.c keeps this in sync so
+                                      * ui_draw.c never has to trim or null-terminate anything itself) */
+    uint8_t bpm_hi;             /* last CC96 (0 until it arrives) */
+    uint16_t bpm;               /* bpm_hi * 128 + last CC97 (0 until that pair has both arrived at least once) */
     uint32_t rx_count;         /* diagnostics: packets accepted on channel 16 since boot */
 } dpx_bridge_t;
 
@@ -124,13 +135,37 @@ static uint8_t dpx_decode_type(uint32_t v)         /* mirrors the script's [0,42
     return v >= 106u ? 3u : v >= 64u ? 2u : v >= 21u ? 1u : 0u;
 }
 
+/* rebuilds dpx.name from dpx.name_raw: copies every byte up to DPX_NAME_LEN, clamped to a printable ASCII range
+ * (the script only ever sends 32-126, but a garbled or zero byte -- e.g. a single stray CC before the first full
+ * burst -- must not break the string or show a control character), then drops trailing spaces and terminates.
+ * Called after every CC80-95 (2026-12-22, script 20.224's bridgeSongFeedback): cheap (16 bytes) and keeps
+ * dpx.name always valid for ui_draw.c, which never trims or null-terminates anything itself. */
+static void dpx_name_trim(void)
+{
+    uint32_t i, len = 0u;
+    for (i = 0; i < DPX_NAME_LEN; i++) {
+        uint8_t c = dpx.name_raw[i];
+        dpx.name[i] = (char)((c >= 32u && c <= 126u) ? c : 32u);
+        if (dpx.name[i] != ' ')
+            len = i + 1u;
+    }
+    dpx.name[len] = 0;
+}
+
 /* called from seq.c's midi_block() for every CC on the channel dpx_bridge_channel() picks, before the generic MIDI
  * LEARN path: that channel is DATAPHYSIX's dedicated feedback channel (see the script's CLAUDE.md), never learned.
  * Returns 1 if the CC was one of ours (caller should `continue`, not fall through to learn_cc), 0 otherwise (a CC
  * outside 108-126 on that channel falls through as normal, though the script never sends those). */
 static int dpx_bridge_cc(uint32_t cc, uint32_t v)
 {
+    if (cc >= 80u && cc <= 95u) {           /* 2026-12-22, script 20.224: song name, one ASCII char per CC */
+        dpx.name_raw[cc - 80u] = (uint8_t)v;
+        dpx_name_trim();
+        return 1;
+    }
     switch (cc) {
+    case 96: dpx.bpm_hi = (uint8_t)v; return 1;                       /* 2026-12-22: BPM high byte */
+    case 97: dpx.bpm = (uint16_t)(dpx.bpm_hi * 128u + v); return 1;   /* 2026-12-22: BPM low byte, completes it */
     case 108: dpx.cur_step = (uint8_t)(v % DPX_STEPS); dpx.rx_count++; return 1;
     case 109: dpx.steps[dpx.cur_step].type = 1u; /* a PLAY packet always means a real note: NOTE at least */
                dpx.steps[dpx.cur_step].pitch = (uint8_t)v;   /* 2026-12-15: kept for the NOTES page (ui_draw.c) */
