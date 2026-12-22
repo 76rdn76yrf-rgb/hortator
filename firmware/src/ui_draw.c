@@ -3149,12 +3149,55 @@ static void draw_dpx_bridge(void)
     for (i = 0; i < DPX_STEPS; i++) {
         uint32_t col = i & 7u, row = i >> 3;
         uint32_t x = col * 30u + 1u, y = 37u + row * 49u + 1u, w = 28u, h = 47u;
-        uint32_t active = dpx.steps[i].type != 0u, cur = i == dpx.cur_step;
-        uint16_t bg = (active != cur) ? C_INK : C_BG, ink = (active != cur) ? C_BG : C_INK;
+        uint32_t cur = i == dpx.cur_step;
+        const dpx_step_t *s = &dpx.steps[i];
+        uint32_t combo = dpx_bridge_page() == DPX_PG_STEPS;          /* 2026-12-22 : la vue STEPS montre desormais
+                                                                      * vitesse + gate + nom de note ensemble, au lieu
+                                                                      * d'une simple case pleine/vide (demande de
+                                                                      * l'auteur, d'apres sa maquette) ; les autres
+                                                                      * pages (NOTES/GLIDE/VELO/GATE/CC A/B/C)
+                                                                      * gardent leur rendu d'un seul champ par case */
+        uint32_t active = s->type != 0u;
+        uint16_t bg = C_BG, ink = C_INK;
         char cell[8];
-        int32_t barv = dpx_cell_bar(i);
-        dpx_cell_text(cell, sizeof cell, i);
-        if (barv >= 0) {                                /* a bar page (VELO/GATE/CC A/B/C): the cell itself is
+        int32_t barv = combo ? -1 : dpx_cell_bar(i);
+        if (!combo)
+            dpx_cell_text(cell, sizeof cell, i);
+        if (!combo && barv < 0) {                       /* STEPS (hors combo, non atteint ci-dessus) et NOTES/GLIDE :
+                                                         * seule page encore a inverser fond/encre sur une case
+                                                         * active (2026-12-15) */
+            bg = (active != cur) ? C_INK : C_BG;
+            ink = (active != cur) ? C_BG : C_INK;
+        }
+        cv_begin(w, h, bg);
+        if (combo) {
+            if (active) {                               /* barre de velocite : zone haute, alignee en bas, hauteur
+                                                         * proportionnelle (0-127) ; piste pointillee en dessous du
+                                                         * sommet pour voir la zone a vide, comme le VU-metre (gfx.c
+                                                         * cv_dither) */
+                int32_t vtop = 2, vbot = 25, vih = vbot - vtop;
+                int32_t bh = (int32_t)s->velocity * vih / 127;
+                if (vih - bh > 0)
+                    cv_dither(2, vtop, (int32_t)w - 4, vih - bh, ink);
+                if (bh > 0)
+                    cv_rect(2, vbot - bh, (int32_t)w - 4, bh, ink);
+                if (s->played) {                         /* nom de note, sous la barre */
+                    char nm[8];
+                    int32_t tw, nn = s->pitch;
+                    nm[0] = 0;
+                    str_cpy(nm, N_NOTE[(uint32_t)nn % 12u], sizeof nm);
+                    fmt_int(nm + str_len(nm), nn / 12 - 1);
+                    tw = md_text_w(&MD_F3, 1u, nm);
+                    md_text(((int32_t)w - tw) / 2, 28, &MD_F3, 1u, nm, ink);
+                }
+                {                                         /* trait de gate, en bas de case, largeur proportionnelle
+                                                           * (0-127), centre */
+                    int32_t gw = (int32_t)s->gate * ((int32_t)w - 6) / 127;
+                    if (gw > 0)
+                        cv_rect(((int32_t)w - gw) / 2, (int32_t)h - 4, gw, 2, ink);
+                }
+            }
+        } else if (barv >= 0) {                         /* a bar page (VELO/GATE/CC A/B/C): the cell itself is
                                                          * always the plain background, the bar (not the cell's
                                                          * active/cursor state) is what's dark, and grows with the
                                                          * value -- the STEPS-page active/cursor colouring the lines
@@ -3162,11 +3205,6 @@ static void draw_dpx_bridge(void)
                                                          * the first version backwards: a low value drew a mostly-
                                                          * dark cell with a light notch, instead of a mostly-empty
                                                          * one with a short dark bar) */
-            bg = C_BG;
-            ink = C_INK;
-        }
-        cv_begin(w, h, bg);
-        if (barv >= 0) {
             int32_t ih = (int32_t)h - 2, bh = barv * ih / 127;
             if (bh > 0)
                 cv_rect(1, (int32_t)h - 1 - bh, (int32_t)w - 2, bh, ink);
