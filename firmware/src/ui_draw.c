@@ -3108,17 +3108,47 @@ static void draw_dpx_bridge(void)
 {
     uint32_t i;
     lcd_fill(0, 0, 240, 240, C_BG);
-    lcd_fill(0, 0, 240, 17, C_INK);
-    draw_text_box(0, 3, 240, &FONT_S, DPX_PG_NAME[dpx_bridge_page()], C_BG, 1);
-    cv_oy = 0;                                          /* draw_text_box above leaves the canvas in its own state;
-                                                         * md_text (via cv_rect) always draws into it, not the LCD
-                                                         * directly, so a cell's text needs its own cv_begin / blit
+    lcd_fill(0, 0, 240, 34, C_INK);
+    cv_oy = 0;                                          /* draw_text_box / md_text below leave the canvas in their
+                                                         * own state; md_text (via cv_rect) always draws into it, not
+                                                         * the LCD directly, so a cell's text needs its own cv_begin /
                                                          * cycle, exactly like draw_text_box's one-shots do (a bug
                                                          * found 2026-12-15: the first version called md_text with no
                                                          * canvas of its own and nothing ever reached the screen) */
+    {   /* 2026-12-22 : nom du morceau + BPM promus en entete, sur deux lignes au lieu du pied d'ecran trop discret
+         * (demande de l'auteur) : ligne 1 le nom seul, en gros (echelle 2, comme avant pour dpx_bridge_footer_text,
+         * meme marge de securite) ; ligne 2 BPM/BEND/canal en petit, avec la page affichee dans le coin si le nom
+         * est present (sinon la page prend la grande ligne, rien a montrer en double) */
+        cv_begin(240, 34, C_INK);
+        if (dpx.name[0]) {
+            char nm[DPX_NAME_LEN + 1u];
+            int32_t nlen;
+            str_cpy(nm, dpx.name, sizeof nm);
+            nlen = (int32_t)str_len(nm);
+            while (nlen > 0 && md_text_w(&MD_F3, 2, nm) > 232)
+                nm[--nlen] = 0;
+            md_text(4, 3, &MD_F3, 2, nm, C_BG);
+        } else {
+            md_text(4, 3, &MD_F3, 2, DPX_PG_NAME[dpx_bridge_page()], C_BG);
+        }
+        {
+            char line2[40];
+            line2[0] = 0;
+            fmt_int(line2, (int32_t)dpx.bpm);
+            str_cpy(line2 + str_len(line2), " BPM  ", sizeof line2 - str_len(line2));
+            str_cpy(line2 + str_len(line2), dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof line2 - str_len(line2));
+            fmt_int(line2 + str_len(line2), (int32_t)dpx_bridge_channel() + 1);
+            md_text(4, 21, &MD_F3, 1u, line2, C_BG);
+            if (dpx.name[0]) {
+                int32_t tw = md_text_w(&MD_F3, 1u, DPX_PG_NAME[dpx_bridge_page()]);
+                md_text(236 - tw, 21, &MD_F3, 1u, DPX_PG_NAME[dpx_bridge_page()], C_BG);
+            }
+        }
+        cv_blit(0, 0);
+    }
     for (i = 0; i < DPX_STEPS; i++) {
         uint32_t col = i & 7u, row = i >> 3;
-        uint32_t x = col * 30u + 1u, y = 20u + row * 49u + 1u, w = 28u, h = 47u;
+        uint32_t x = col * 30u + 1u, y = 37u + row * 49u + 1u, w = 28u, h = 47u;
         uint32_t active = dpx.steps[i].type != 0u, cur = i == dpx.cur_step;
         uint16_t bg = (active != cur) ? C_INK : C_BG, ink = (active != cur) ? C_BG : C_INK;
         char cell[8];
@@ -3158,11 +3188,6 @@ static void draw_dpx_bridge(void)
             cv_rect((int32_t)w - bt, 0, bt, (int32_t)h, C_INK);
         }
         cv_blit(x, y);
-    }
-    {
-        char foot[48];
-        dpx_bridge_footer_text(foot, sizeof foot);
-        draw_text_box(0, 222, 240, &FONT_S, foot, C_INK, 1);
     }
 }
 

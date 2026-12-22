@@ -18,7 +18,12 @@
 // got through was shown regardless of which channel PRESET was tuned to. Now every channel 9-16 is let through,
 // tagged with its real channel, and the firmware's own dpx_bridge_channel() check (seq.c, exercised here through
 // sim_dpx_cc(ch, cc, v)) decides whether it's the one currently being watched -- exactly as on real hardware.
-const CC_LO = 108, CC_HI = 126;                         // dpx_bridge.c's per-channel bridge data range
+const CC_LO = 80, CC_HI = 126;                          // dpx_bridge.c's per-channel bridge data range: 80-97 song
+                                                         // name + BPM (2026-12-22, script 20.224) and 108-126 the
+                                                         // step/edit/bend packets (2026-12-22 fix: this file's range
+                                                         // was never widened when the name/BPM feature was added on
+                                                         // the firmware side, so that data was silently dropped here
+                                                         // even though dpx_bridge_cc() already decoded it)
 const CC_CHANNEL_SELECT = 127;                          // remote channel-select, from a small separate Logic track
                                                          // forwarding one Roto/S1 knob, independent of whichever
                                                          // channel 9-16 is currently watched -- see dpx_bridge.c's
