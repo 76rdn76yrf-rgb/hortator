@@ -3063,6 +3063,47 @@ static int32_t dpx_cell_bar(uint32_t i)
     default: return -1;
     }
 }
+/* 2026-12-22 (script 20.224): the bridge footer's text, built separately from its rendering so it can be checked
+ * (tests/dpx_footer_width_test.c) against the screen's 240px width without a framebuffer. Song name + BPM, when
+ * the script sends them (dpx.name is "" on an older script version or before the first SONG packet arrives, e.g.
+ * right after a channel switch -- see dpx_bridge_clear -- so this degrades to the original bend/channel-only line
+ * exactly as before). The name is of unknown length (up to DPX_NAME_LEN, trimmed), so it's measured and clipped
+ * character by character against the width actually left after the fixed suffix, instead of a fixed format that
+ * can run past the 240px screen (found host-side, "LES CHIENS 118 BPM  BEND OFF  CH16" alone is 270px) */
+static void dpx_bridge_footer_text(char *foot, uint32_t footsz)
+{
+    char suffix[32], name[DPX_NAME_LEN + 1u];
+    int32_t avail, nlen;
+    suffix[0] = 0;
+    str_cpy(suffix, dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof suffix);
+    fmt_int(suffix + str_len(suffix), (int32_t)dpx_bridge_channel() + 1); /* channel 9..16 (EN_PRESET) */
+    str_cpy(name, dpx.name, sizeof name);
+    if (name[0]) {
+        char rest[32]; /* " <bpm> BPM  " + suffix: everything that follows the (possibly truncated) name */
+        rest[0] = 0;
+        str_cpy(rest, " ", sizeof rest);
+        fmt_int(rest + str_len(rest), (int32_t)dpx.bpm);
+        str_cpy(rest + str_len(rest), " BPM  ", sizeof rest - str_len(rest));
+        str_cpy(rest + str_len(rest), suffix, sizeof rest - str_len(rest));
+        /* md_text_w(A+B) = md_text_w(A) + md_text_w(B) + sc : each standalone md_text_w already subtracts one
+         * trailing sc (md_text_w's own comment), so concatenating two separately-measured strings needs that sc
+         * added back once per join -- found by a host-side check after a first version of this clipping
+         * undershot by exactly 2*sc and still let "LES CHIENS 0 BPM  BEND OFF  CH1" run to 246px */
+        avail = 240 - md_text_w(&MD_F3, 2, rest) - 2;
+        nlen = (int32_t)str_len(name);
+        while (nlen > 0 && md_text_w(&MD_F3, 2, name) > avail) {
+            name[--nlen] = 0;
+        }
+        if (nlen > 0) {
+            str_cpy(foot, name, footsz);
+            str_cpy(foot + str_len(foot), rest, footsz - str_len(foot));
+        } else {
+            str_cpy(foot, suffix, footsz); /* no room for any of the name: the suffix alone, as before 20.224 */
+        }
+    } else {
+        str_cpy(foot, suffix, footsz);
+    }
+}
 static void draw_dpx_bridge(void)
 {
     uint32_t i;
@@ -3119,22 +3160,8 @@ static void draw_dpx_bridge(void)
         cv_blit(x, y);
     }
     {
-        /* 2026-12-22 (script 20.224): song name + BPM, when the script sends them (dpx.name is "" on an older
-         * script version or before the first SONG packet arrives, e.g. right after a channel switch -- see
-         * dpx_bridge_clear -- so this degrades to the original bend/channel-only line exactly as before) */
         char foot[48];
-        foot[0] = 0;
-        if (dpx.name[0]) {
-            str_cpy(foot, dpx.name, sizeof foot);
-            str_cpy(foot + str_len(foot), " ", sizeof foot - str_len(foot));
-            fmt_int(foot + str_len(foot), (int32_t)dpx.bpm);
-            str_cpy(foot + str_len(foot), " BPM  ", sizeof foot - str_len(foot));
-        }
-        str_cpy(foot + str_len(foot), dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof foot - str_len(foot));
-                                                                 /* which of several
-                                                                 * simultaneous instances this is tuned to
-                                                                 * (EN_PRESET, 2026-12-15): channel 9..16 */
-        fmt_int(foot + str_len(foot), (int32_t)dpx_bridge_channel() + 1);
+        dpx_bridge_footer_text(foot, sizeof foot);
         draw_text_box(0, 222, 240, &FONT_S, foot, C_INK, 1);
     }
 }

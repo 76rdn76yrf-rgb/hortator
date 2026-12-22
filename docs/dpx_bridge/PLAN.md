@@ -44,11 +44,20 @@ d'origine (lecture seule depuis cette session).
   `dpx_bridge_clear()` comme le reste de l'état à chaque changement de canal (PRESET), pour ne jamais
   laisser le nom ou le tempo d'une autre instance en place. Test étendu `tests/dpx_bridge_test.c`
   (troncature des espaces de fin, nom qui utilise les 16 caractères, nom vide, caractère isolé reçu
-  après coup, BPM avec et sans octet de poids fort, remise à zéro au changement de canal). **Non
-  vérifié visuellement** : aucune compilation WebAssembly ni affichage réel n'a tourné dans cette
-  session (voir « Ce qui n'est PAS fait » plus bas), donc la largeur réelle de cette ligne sur l'écran
-  240×240 n'est pas confirmée — à revoir une fois le simulateur ou le vrai FM-1 disponibles, la ligne
-  pourrait devoir être raccourcie (BPM seul sans le mot « BPM », nom tronqué plus court, etc.).
+  après coup, BPM avec et sans octet de poids fort, remise à zéro au changement de canal). **Non vu à
+  l'écran** : aucune compilation WebAssembly ni affichage réel n'a tourné dans cette session (souci gcc
+  de l'environnement, voir « Ce qui n'est PAS fait » plus bas). Vérifié autrement : largeur réelle du
+  texte calculée hors-ligne (police `md_font`/`MD_F3`, `tools/gen_font.py`, déjà générée dans
+  `build/sim/gen/felucca_font.h` d'une tentative précédente) — le format initial dépassait largement les
+  240 px de l'écran (« LES CHIENS 118 BPM  BEND OFF  CH16 » faisait 270 px). Le nom est maintenant
+  tronqué caractère par caractère selon la place réellement laissée par le BPM/BEND/canal
+  (`dpx_bridge_footer_text()`, extraite de `draw_dpx_bridge()` pour être testable) ; une première version
+  de ce calcul se trompait de 2×2 px dans l'addition des largeurs de sous-chaînes et laissait encore
+  passer 246 px — corrigé, test dédié `tests/dpx_footer_width_test.c` (balayage noms 0 à 16 caractères ×
+  BPM à 1/2/3 chiffres × BEND ON/OFF × canaux 9-16, pire cas mesuré 238 px sur 240). Ce test mesure la
+  largeur avec `md_text_w()`, la même fonction que le firmware utilise pour dessiner : fiable tant que
+  cette fonction et la police ne changent pas, mais le rendu pixel lui-même (polices, alignement) reste à
+  confirmer une fois le simulateur WebAssembly ou le vrai FM-1 disponibles.
 - Branché dans `firmware/src/seq.c`, fonction `midi_block()` : un CC canal 16 passe maintenant par
   `dpx_bridge_cc()` avant le circuit générique MIDI LEARN (qui autrement aurait avalé tous les CC,
   peu importe le canal).
