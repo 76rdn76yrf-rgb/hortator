@@ -5,6 +5,15 @@ released yet are listed under Unreleased.
 
 ## Unreleased
 
+- **DATAPHYSIX bridge: key and loop on screen.** The bridge screen now shows the sequence's key at the start of the
+  header's second line and a short bar under every step inside the loop (CC98 loop start, CC99 loop length, CC101
+  root, sent by DATAPHYSIX since its version 20.228). Before, these three CCs were not decoded and went on to MIDI
+  LEARN, so a parameter learned on one of them would have moved during playback.
+- **DATAPHYSIX bridge: edit CCs off the MIDI mode messages.** DATAPHYSIX 20.237 sends its edit and gate values on
+  CC102-107 and CC79 instead of CC120-126, which are MIDI channel mode messages (All Sound Off, Reset All
+  Controllers, Local Control, All Notes Off, Omni, Mono). The bridge reads both numberings, so an older DATAPHYSIX
+  still works.
+
 ## 1.0.1 - 2026-11-03
 
 - **Newer FM-1s save again**: FM-1s sold recently come with a different flash chip of the same size. Hortator now

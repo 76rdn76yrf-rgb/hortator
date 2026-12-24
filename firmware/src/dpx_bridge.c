@@ -48,6 +48,10 @@ typedef struct {
                                       * ui_draw.c never has to trim or null-terminate anything itself) */
     uint8_t bpm_hi;             /* last CC96 (0 until it arrives) */
     uint16_t bpm;               /* bpm_hi * 128 + last CC97 (0 until that pair has both arrived at least once) */
+    uint8_t loop_start;         /* 2026-12-25 (script 20.228): last CC98, first step of the loop (0-31) */
+    uint8_t loop_len;           /* last CC99, loop length in steps (1-32); 0 = not received yet (older script) */
+    uint8_t root_pc;            /* last CC101, current root note 0-11 (C..B); root_ok says whether it has arrived */
+    uint8_t root_ok;
     uint32_t rx_count;         /* diagnostics: packets accepted on channel 16 since boot */
 } dpx_bridge_t;
 
@@ -155,7 +159,7 @@ static void dpx_name_trim(void)
 /* called from seq.c's midi_block() for every CC on the channel dpx_bridge_channel() picks, before the generic MIDI
  * LEARN path: that channel is DATAPHYSIX's dedicated feedback channel (see the script's CLAUDE.md), never learned.
  * Returns 1 if the CC was one of ours (caller should `continue`, not fall through to learn_cc), 0 otherwise (a CC
- * outside 108-126 on that channel falls through as normal, though the script never sends those). */
+ * the script does not send on that channel falls through as normal). */
 static int dpx_bridge_cc(uint32_t cc, uint32_t v)
 {
     if (cc >= 80u && cc <= 95u) {           /* 2026-12-22, script 20.224: song name, one ASCII char per CC */
@@ -166,6 +170,20 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     switch (cc) {
     case 96: dpx.bpm_hi = (uint8_t)v; return 1;                       /* 2026-12-22: BPM high byte */
     case 97: dpx.bpm = (uint16_t)(dpx.bpm_hi * 128u + v); return 1;   /* 2026-12-22: BPM low byte, completes it */
+    case 98: dpx.loop_start = (uint8_t)(v % DPX_STEPS); return 1;      /* 2026-12-25 (script 20.228, never decoded */
+    case 99: dpx.loop_len = (uint8_t)(v > DPX_STEPS ? DPX_STEPS : v); return 1; /* until now: they fell through to */
+    case 101: dpx.root_pc = (uint8_t)(v % 12u); dpx.root_ok = 1u; return 1;    /* MIDI LEARN, see the audit)    */
+    /* 2026-12-25 (script 20.237): the edit/gate CCs moved off 120-126, which are MIDI channel mode messages (All
+     * Sound Off, Reset All Controllers, Local Control, All Notes Off, Omni, Mono) that any other device listening on
+     * this channel would obey. New numbers below; the old 120-126 cases further down stay, so an older script
+     * still works. */
+    case 102: dpx.steps[dpx.edit_step].velocity = (uint8_t)v; return 1;
+    case 103: dpx.steps[dpx.edit_step].cc_a = (uint8_t)v; return 1;
+    case 104: dpx.steps[dpx.edit_step].cc_b = (uint8_t)v; return 1;
+    case 105: dpx.steps[dpx.edit_step].cc_c = (uint8_t)v; return 1;
+    case 106: dpx.steps[dpx.cur_step].gate = (uint8_t)v; return 1;
+    case 107: dpx.steps[dpx.edit_step].gate = (uint8_t)v; return 1;
+    case 79:  dpx.steps[dpx.edit_step].type = dpx_decode_type(v); return 1;
     case 108: dpx.cur_step = (uint8_t)(v % DPX_STEPS); dpx.rx_count++; return 1;
     case 109: dpx.steps[dpx.cur_step].type = 1u; /* a PLAY packet always means a real note: NOTE at least */
                dpx.steps[dpx.cur_step].pitch = (uint8_t)v;   /* 2026-12-15: kept for the NOTES page (ui_draw.c) */

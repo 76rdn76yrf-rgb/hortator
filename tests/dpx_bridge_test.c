@@ -148,6 +148,25 @@ int main(void)
     dpx_bridge_set_channel(2);
     check("SONG/BPM cleared by a channel switch", dpx.name[0] == 0 && dpx.bpm == 0);
 
+    /* 14) 2026-12-25 (script 20.228): loop start/length and root (CC98/99/101) are decoded, not left to MIDI LEARN */
+    memset(&dpx, 0, sizeof dpx);
+    check("LOOP/ROOT: CC98 is ours", dpx_bridge_cc(98, 4) == 1 && dpx.loop_start == 4);
+    check("LOOP/ROOT: CC99 is ours, clamped to 32", dpx_bridge_cc(99, 16) == 1 && dpx.loop_len == 16 && (dpx_bridge_cc(99, 90), dpx.loop_len == 32));
+    check("LOOP/ROOT: CC101 is ours (A = 9)", dpx_bridge_cc(101, 9) == 1 && dpx.root_ok == 1 && dpx.root_pc == 9);
+    dpx_bridge_set_channel(7);
+    check("LOOP/ROOT: cleared by a channel switch", dpx.loop_len == 0 && dpx.root_ok == 0);
+
+    /* 15) 2026-12-25 (script 20.237): the new edit/gate CC numbers (102-107, 79) and the old ones (120-126) both work */
+    memset(&dpx, 0, sizeof dpx);
+    dpx_bridge_cc(119, 5);
+    dpx_bridge_cc(102, 42); dpx_bridge_cc(103, 11); dpx_bridge_cc(104, 22); dpx_bridge_cc(105, 33); dpx_bridge_cc(107, 99); dpx_bridge_cc(79, 85);
+    check("EDIT (20.237 numbers): velocity/CC A/B/C/gate/type on the edited step",
+          dpx.steps[5].velocity == 42 && dpx.steps[5].cc_a == 11 && dpx.steps[5].cc_b == 22 && dpx.steps[5].cc_c == 33 && dpx.steps[5].gate == 99 && dpx.steps[5].type == 2);
+    dpx_bridge_cc(108, 6); dpx_bridge_cc(106, 64);
+    check("PLAY gate (20.237 number CC106) on the playing step", dpx.steps[6].gate == 64);
+    dpx_bridge_cc(119, 7); dpx_bridge_cc(120, 77); dpx_bridge_cc(126, 127);
+    check("EDIT (old numbers 120/126) still decoded", dpx.steps[7].velocity == 77 && dpx.steps[7].type == 3);
+
     printf(fails ? "FAILED (%d)\n" : "OK dpx_bridge: PLAY/EDIT/BEND/SONG packets decoded per DATAPHYSIX's BRIDGE_CC table\n",
            fails);
     return fails ? 1 : 0;

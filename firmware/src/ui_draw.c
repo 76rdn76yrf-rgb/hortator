@@ -3134,7 +3134,11 @@ static void draw_dpx_bridge(void)
         {
             char line2[40];
             line2[0] = 0;
-            fmt_int(line2, (int32_t)dpx.bpm);
+            if (dpx.root_ok) {                  /* 2026-12-25 (script 20.228, CC101): the key, first on the line */
+                str_cpy(line2, N_NOTE[dpx.root_pc % 12u], sizeof line2);
+                str_cpy(line2 + str_len(line2), "  ", sizeof line2 - str_len(line2));
+            }
+            fmt_int(line2 + str_len(line2), (int32_t)dpx.bpm);
             str_cpy(line2 + str_len(line2), " BPM  ", sizeof line2 - str_len(line2));
             str_cpy(line2 + str_len(line2), dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof line2 - str_len(line2));
             fmt_int(line2 + str_len(line2), (int32_t)dpx_bridge_channel() + 1);
@@ -3158,6 +3162,13 @@ static void draw_dpx_bridge(void)
                                                                       * pages (NOTES/GLIDE/VELO/GATE/CC A/B/C)
                                                                       * gardent leur rendu d'un seul champ par case */
         uint32_t active = s->type != 0u;
+        if (dpx.loop_len) {                     /* 2026-12-25 (script 20.228, CC98/99): steps inside the loop get a
+                                                 * 2px bar in the gap under their cell, so the loop window shows at a
+                                                 * glance; nothing when an older script never sent the loop */
+            uint32_t rel = (i + DPX_STEPS - dpx.loop_start) % DPX_STEPS;
+            if (rel < dpx.loop_len)
+                lcd_fill(x, y + h, w, 2u, C_INK);
+        }
         uint16_t bg = C_BG, ink = C_INK;
         char cell[8];
         int32_t barv = combo ? -1 : dpx_cell_bar(i);
