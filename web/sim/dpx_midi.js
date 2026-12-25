@@ -58,7 +58,17 @@ export function onCC(send) {
     const [status, cc, value] = e.data;
     if ((status & 0xF0) !== 0xB0) return;
     const ch = status & 0x0F;                           // 0-indexed: 8..15 = MIDI channel 9..16
-    if (REMOTE_SELECT.includes(cc)) { if (ch === REMOTE_SELECT_CH) send({ t: 'dpxcc', ch, cc, value }); return; }
+    if (REMOTE_SELECT.includes(cc)) {
+      if (ch === REMOTE_SELECT_CH) {
+        // 2026-12-25 (the author's report: the bridge screen still jumps to "DPX CC C" at Stop / step 1 even after
+        // dpx_bridge.c's debounce): logged here, at the point this message is actually received by the browser, so
+        // the real traffic at the moment of the bug can be read straight from the console (F12 > Console) instead
+        // of guessed at again. Remove once the real cause is found and fixed.
+        console.log(`[DPX debug] ${performance.now().toFixed(0)}ms  ch${ch + 1}  CC${cc}=${value}  (${cc === CC_PAGE_SELECT ? 'PAGE' : 'CHANNEL'} select)`);
+        send({ t: 'dpxcc', ch, cc, value });
+      }
+      return;
+    }
     if (ch < 8 || ch > 15) return;
     if (cc < CC_LO || cc > CC_HI) return;
     send({ t: 'dpxcc', ch, cc, value });

@@ -1,8 +1,33 @@
 {
  "version": "1.0.1",
- "commit": "021bf28",
- "date": "2026-12-15",
- "since": [],
+ "commit": "0d54f9f",
+ "date": "2026-12-25",
+ "since": [
+  {
+   "title": "DATAPHYSIX remote. With the DATAPHYSIX",
+   "text": "DATAPHYSIX remote. With the DATAPHYSIX bridge screen open (GLO + SEQ), the FM-1 is the sequencer's keyboard and remote control. The keys send notes on channel 1, which transpose the sequence (C4: no transposition; OCT- / OCT+ move the keyboard, -2..+2). KNOB 1..4 are ROOT, STYLE, BASS and DENSITY. FX is GEN, SEL GEN BASS, ENV HOLD, LFO RESET, EDIT UNDO, and ARP switches between the DM and the NW machine (CCs on channel 12, those of DATAPHYSIX 20.239's own Roto setups). The header shows what was just changed for a second and a half. The FM-1's drums are not played, edited or recorded from this screen, and with it closed nothing is sent."
+  },
+  {
+   "title": "DATAPHYSIX bridge",
+   "text": "DATAPHYSIX bridge: nothing opens under the screen. A tap or hold of FX, ENV, SAVE or REC with the bridge screen open still opened PERFORM, the STEPS view, the cue map or a FILL underneath it."
+  },
+  {
+   "title": "DATAPHYSIX bridge",
+   "text": "DATAPHYSIX bridge: the remote channel and page selectors land on the right step. CC127 (channel) and CC100 (page) were rounded down, so an 8-step knob's positions 2, 3 and 4 picked the channel or page before the one they name. They now go to the nearest position."
+  },
+  {
+   "title": "Simulator",
+   "text": "Simulator: the edited step's type reaches the bridge screen. The page let CC80-126 through; DATAPHYSIX 20.237 sends the edited step's type on CC79. tools/build_sim.sh --zig builds the simulator without Docker."
+  },
+  {
+   "title": "DATAPHYSIX bridge",
+   "text": "DATAPHYSIX bridge: key and loop on screen. The bridge screen now shows the sequence's key at the start of the header's second line and a short bar under every step inside the loop (CC98 loop start, CC99 loop length, CC101 root, sent by DATAPHYSIX since its version 20.228). Before, these three CCs were not decoded and went on to MIDI LEARN, so a parameter learned on one of them would have moved during playback."
+  },
+  {
+   "title": "DATAPHYSIX bridge",
+   "text": "DATAPHYSIX bridge: edit CCs off the MIDI mode messages. DATAPHYSIX 20.237 sends its edit and gate values on CC102-107 and CC79 instead of CC120-126, which are MIDI channel mode messages (All Sound Off, Reset All Controllers, Local Control, All Notes Off, Omni, Mono). The bridge reads both numberings, so an older DATAPHYSIX still works."
+  }
+ ],
  "release": {
   "version": "1.0.1",
   "date": "2026-11-03",
