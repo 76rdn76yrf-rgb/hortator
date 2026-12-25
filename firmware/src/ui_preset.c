@@ -179,7 +179,7 @@ static void pre_frame(uint32_t now)
     ui.pr.now = now;
     if (!((fm1_in.buttons >> panel.btn[B_EDIT]) & 1u))
         ui.pr.e_st = 0;
-    else if (ui.mute || ui.tools || ui.menu || ui.confirm || name_on() || ui.pr.lst || ui.ml.on)
+    else if (ui.mute || ui.tools || ui.menu || ui.confirm || name_on() || ui.pr.lst || ui.ml.on || ui.dpx_bridge)
         ui.pr.e_st = 2;                                /* dead until let go (MIDI LEARN: the list would end it) */
     if (ui.pr.pop && (now - ui.pr.pop_t0 >= PP_T(PP_SHOW_MS) || song.sel != ui.pr.pop_trk || ui.pr.lst || ui.menu ||
                       ui.confirm || name_on() || ui.mute || ui.tools))

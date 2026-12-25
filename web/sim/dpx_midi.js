@@ -41,6 +41,18 @@ const REMOTE_SELECT_CH = 15;                            // 2026-12-16 fix: these
                                                          // (see dpx_bridge.c's dpx_bridge_cc_any() for the story)
 const PREF_KEY = 'dpxMidiPortId';
 
+// ---- the way back (2026-12-25, firmware dpx_remote.c): while the bridge screen is open, the FM-1's keys, knobs and
+// buttons go to Logic: notes on channel 1, CCs on channel 12. No port is used until one is picked (OUT menu). It must
+// not be the input's own bus: what Logic sends to the page would come back into Logic (channel 16's numbers are also
+// the Roto's), so a port with the input's name is refused.
+const PREF_OUT = 'dpxMidiOutId';
+let outPort = null, inName = null;
+export function pickOut(port, inputName) { return port && port.name !== inputName ? port : null; }
+export function dpxMidiOut(messages) {
+  if (!outPort) return;
+  for (const m of messages) outPort.send(m);
+}
+
 export function onCC(send) {
   return e => {
     const [status, cc, value] = e.data;
@@ -53,11 +65,12 @@ export function onCC(send) {
   };
 }
 
-function buildMenu() {
+function buildMenu(id, top, title) {
   const sel = document.createElement('select');
-  sel.id = 'dpxMidiPort';
+  sel.id = id;
+  sel.title = title;
   Object.assign(sel.style, {
-    position: 'fixed', top: '8px', right: '8px', zIndex: 1000, font: '12px monospace',
+    position: 'fixed', top, right: '8px', zIndex: 1000, font: '12px monospace',
     background: '#111', color: '#9CFFB0', border: '1px solid #2f6b47', borderRadius: '4px', padding: '2px 4px',
   });
   document.body.appendChild(sel);
@@ -69,13 +82,16 @@ export function initDpxMidi(send, setStatus) {
     setStatus?.('no Web MIDI (use Chrome or Edge)');
     return;
   }
-  const menu = buildMenu();
+  const menu = buildMenu('dpxMidiPort', '8px', 'DATAPHYSIX: from Logic (the screen)');
+  const outMenu = buildMenu('dpxMidiOut', '34px', 'DATAPHYSIX: to Logic (keys, knobs, buttons)');
   let current = null;                                   // the MIDIInput currently attached
   const handler = onCC(send);
 
   const attach = (inp) => {
     if (current) current.onmidimessage = null;
     current = inp || null;
+    inName = current?.name ?? null;
+    if (outPort && !pickOut(outPort, inName)) setOut(null);
     if (current) {
       current.onmidimessage = handler;
       localStorage.setItem(PREF_KEY, current.id);
@@ -85,7 +101,27 @@ export function initDpxMidi(send, setStatus) {
     }
   };
 
+  let setOut = () => {};
   navigator.requestMIDIAccess({ sysex: false }).then(access => {
+    setOut = port => {
+      outPort = pickOut(port, inName);
+      if (port && !outPort) setStatus?.(`output refused: ${port.name} is the input's bus`);
+      outMenu.value = outPort ? outPort.id : '';
+      if (port === null || outPort) localStorage.setItem(PREF_OUT, outPort ? outPort.id : '');
+    };
+    const refreshOut = () => {
+      const outs = [...(access.outputs?.values() ?? [])];
+      outMenu.innerHTML = '<option value="">OUT: none</option>';
+      for (const o of outs) {
+        const opt = document.createElement('option');
+        opt.value = o.id;
+        opt.textContent = `OUT: ${o.name}`;
+        outMenu.appendChild(opt);
+      }
+      const want = outs.find(o => o.id === (outPort?.id ?? localStorage.getItem(PREF_OUT)));
+      if (want) setOut(want); else { outPort = null; outMenu.value = ''; }
+    };
+    outMenu.addEventListener('change', () => setOut(access.outputs?.get(outMenu.value) ?? null));
     const refresh = () => {
       const inputs = [...access.inputs.values()];
       const prevId = current?.id;
@@ -93,6 +129,7 @@ export function initDpxMidi(send, setStatus) {
       if (inputs.length === 0) {
         menu.hidden = true;
         attach(null);
+        refreshOut();
         return;
       }
       menu.hidden = false;
@@ -106,6 +143,7 @@ export function initDpxMidi(send, setStatus) {
       const pick = inputs.find(i => i.id === wanted) || inputs[0];
       menu.value = pick.id;
       if (pick.id !== current?.id) attach(pick);
+      refreshOut();
     };
     menu.addEventListener('change', () => {
       const inputs = [...access.inputs.values()];

@@ -3120,7 +3120,10 @@ static void draw_dpx_bridge(void)
          * meme marge de securite) ; ligne 2 BPM/BEND/canal en petit, avec la page affichee dans le coin si le nom
          * est present (sinon la page prend la grande ligne, rien a montrer en double) */
         cv_begin(240, 34, C_INK);
-        if (dpx.name[0]) {
+        if (rc_showing()) {                     /* the remote (dpx_remote.c): what a knob or button just did, 1.5 s */
+            md_text(4, 3, &MD_F3, 2, rc.val, C_BG);
+            md_text(4, 21, &MD_F3, 1u, rc.title, C_BG);
+        } else if (dpx.name[0]) {
             char nm[DPX_NAME_LEN + 1u];
             int32_t nlen;
             str_cpy(nm, dpx.name, sizeof nm);
@@ -3131,7 +3134,7 @@ static void draw_dpx_bridge(void)
         } else {
             md_text(4, 3, &MD_F3, 2, DPX_PG_NAME[dpx_bridge_page()], C_BG);
         }
-        {
+        if (!rc_showing()) {
             char line2[40];
             line2[0] = 0;
             if (dpx.root_ok) {                  /* 2026-12-25 (script 20.228, CC101): the key, first on the line */

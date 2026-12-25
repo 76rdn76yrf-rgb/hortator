@@ -142,3 +142,25 @@ Ajouté ce soir pour nourrir ce simulateur avec le MIDI réel de Logic, sans att
   réseau de la session. À faire sur le Mac de l'auteur (`BUILDING.md`).
 - **Reste à concevoir** : mode télécommande (touches vers des notes canal 1, potards et boutons vers des CC de
   DATAPHYSIX ; aujourd'hui les touches n'envoient aucun MIDI) et l'écran inspiré de l'ARP 1601.
+
+## 2026-12-25 (suite) : télécommande
+
+`firmware/src/dpx_remote.c`, actif seulement quand l'écran DATAPHYSIX est ouvert. Commandes validées par l'auteur.
+
+| FM-1 | DATAPHYSIX | MIDI |
+| --- | --- | --- |
+| Touches, OCT- / OCT+ | transposition (C4 = zéro) | notes, canal 1 |
+| KNOB 1 | ROOT | canal 12 CC107 |
+| KNOB 2, 3, 4 | STYLE, BASSE, DENSITÉ | CC104, 105, 106 (DM) ; CC33, 34, 35 (NW) |
+| FX | GEN | CC112 (DM) ; CC28 (NW) |
+| SEL | GEN BASSE | CC113 (DM) ; CC29 (NW) |
+| ENV (allumé = actif) | HOLD | CC114 |
+| LFO, EDIT | RESET, UNDO | CC115, CC116 |
+| ARP (allumé = NW) | choix de la machine DM / NW | rien |
+
+- Tests : `tests/dpx_remote_test.c` (dans le firmware complet, sur ordinateur). Essai Chromium : les messages sortis de
+  la page, rejoués dans le script 20.239 (API Scripter simulée), donnent les bonnes fonctions. Rien sur un vrai FM-1.
+- Simulateur : second menu « OUT » en haut à droite. Il faut un bus IAC différent de celui de l'écran, sinon ce que
+  Logic envoie sur le canal 16 lui reviendrait ; la page refuse le même bus.
+- Limite : le script ne renvoie que la root. STYLE, BASSE, DENSITÉ et HOLD partent des valeurs par défaut du script et
+  peuvent différer du Roto si celui-ci a bougé entre-temps. À régler plus tard en faisant renvoyer ces valeurs.

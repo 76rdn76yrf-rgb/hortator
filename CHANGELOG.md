@@ -5,6 +5,14 @@ released yet are listed under Unreleased.
 
 ## Unreleased
 
+- **DATAPHYSIX remote.** With the DATAPHYSIX bridge screen open (GLO + SEQ), the FM-1 is the sequencer's keyboard and
+  remote control. The keys send notes on channel 1, which transpose the sequence (C4: no transposition; OCT- / OCT+
+  move the keyboard, -2..+2). KNOB 1..4 are ROOT, STYLE, BASS and DENSITY. FX is GEN, SEL GEN BASS, ENV HOLD, LFO
+  RESET, EDIT UNDO, and ARP switches between the DM and the NW machine (CCs on channel 12, those of DATAPHYSIX 20.239's
+  own Roto setups). The header shows what was just changed for a second and a half. The FM-1's drums are not played,
+  edited or recorded from this screen, and with it closed nothing is sent.
+- **DATAPHYSIX bridge: nothing opens under the screen.** A tap or hold of FX, ENV, SAVE or REC with the bridge screen
+  open still opened PERFORM, the STEPS view, the cue map or a FILL underneath it.
 - **DATAPHYSIX bridge: the remote channel and page selectors land on the right step.** CC127 (channel) and CC100
   (page) were rounded down, so an 8-step knob's positions 2, 3 and 4 picked the channel or page before the one they
   name. They now go to the nearest position.

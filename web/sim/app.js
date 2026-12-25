@@ -13,7 +13,7 @@ import { buildMini } from './mini.js';
 import { installCount, loadPageCounter } from './counter.js';
 import { ditherBackground, initGlitch } from './dither.js';
 import { LAYOUTS, DECO_CLASS, blend, heroPose, outline } from './layout.js';
-import { initDpxMidi } from './dpx_midi.js';
+import { initDpxMidi, dpxMidiOut } from './dpx_midi.js';
 
 // ---- the panel's elements (built once, placed per layout)
 const device = document.getElementById('device');
@@ -335,6 +335,7 @@ async function powerOn() {
       const m = e.data;
       if (m.t === 'frame') frame = m;
       else if (m.t === 'flash') store.put(m.sectors);
+      else if (m.t === 'midi') dpxMidiOut(m.midi);          // DATAPHYSIX remote: to Logic, on the chosen output port
       else if (m.t === 'error') note.textContent = `The firmware failed to start: ${m.message}`;
     };
     node.connect(ctx.destination);

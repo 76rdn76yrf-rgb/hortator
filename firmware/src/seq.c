@@ -22,6 +22,7 @@ static void bt_fml_adv(void);                           /* .. a MIDI clock's lea
 #define CLK_FOLLOWS() (song.g[G_CLOCK])
 #endif
 static uint32_t kb_prev;
+#include "dpx_remote.c"           /* DATAPHYSIX remote: the bridge screen's keys, knobs and buttons, out by MIDI */
 /* QUANT (GLOBAL 3/7, spec 2026-10-31 §2): where live recording puts a hit (rec_hit); a device setting (the settings
  * record's palette bits 16..17, project.c), main writes, the ISR reads */
 enum { QUANT_16, QUANT_8, QUANT_32, QUANT_OFF, QUANT_N };
@@ -588,6 +589,7 @@ static void keyboard_block(void)
 {
     uint32_t cur = fm1_in.notes, ch = cur ^ kb_prev, i, key;
     kb_prev = cur;
+    ch = rc_keys(cur, ch);                          /* the DATAPHYSIX bridge screen open: the keys are its remote's */
     for (key = 0; key < 27u; key++) {                     /* PERFORM (perform.c): a key pressed with FX held is the layer's
                                                      * until let go: its effect, no note, no MIDI, nothing recorded */
         uint32_t bit = 1u << key;

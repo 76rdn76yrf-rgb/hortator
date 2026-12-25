@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Fm1Sim, FS } from '../web/sim/engine.js';
-import { onCC } from '../web/sim/dpx_midi.js';
+import { onCC, pickOut } from '../web/sim/dpx_midi.js';
 
 const DIR = process.argv[2] || 'build/sim';
 const WASM = readFileSync(join(DIR, 'fm1sim.wasm'));
@@ -657,4 +657,18 @@ test('DATAPHYSIX bridge: every CC of the script\'s BRIDGE_CC table reaches the f
   got.length = 0;
   cc(0xBF, 78); cc(0xB7, 108); cc(0x9F, 108); cc(0xBA, 100);   // below the range, channel 8, a note, CC100 off channel 16
   assert.deepEqual(got, []);
+});
+
+test('DATAPHYSIX remote: with the bridge screen open the keys come out as MIDI; never onto the input\'s own bus', async () => {
+  const B_GLO = 5, B_SEQ = 9, B_FX = 0;
+  const sim = await boot();
+  sim.key(7, true); run(sim, 1024); sim.key(7, false); run(sim, 1024);
+  assert.deepEqual(sim.midiOut(), [], 'screen closed');
+  sim.btn(B_GLO, true); sim.btn(B_SEQ, true); run(sim, FS * 0.4);
+  sim.btn(B_GLO, false); sim.btn(B_SEQ, false); run(sim, 2048);
+  sim.key(7, true); run(sim, 1024); sim.key(7, false); run(sim, 1024);
+  tap(sim, B_FX);
+  assert.deepEqual(sim.midiOut(), [[0x90, 60, 100], [0x80, 60, 0], [0xBB, 112, 127], [0xBB, 112, 0]]);
+  assert.equal(pickOut({ name: 'IAC 1' }, 'IAC 1'), null);
+  assert.equal(pickOut({ name: 'IAC 2' }, 'IAC 1').name, 'IAC 2');
 });

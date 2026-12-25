@@ -233,6 +233,21 @@ static void ui_leds(void)
     led_put(nl, panel.btn[B_REC], song.rec != 0u || ui.srec);
     led_put(nl, panel.btn[B_SCL], ui.keys);           /* KEYS (spec §5) */
     led_put(nl, panel.btn[B_ENV], ui.env);            /* STEPS (spec 2026-10-24) */
+    if (ui.dpx_bridge) {                              /* the DATAPHYSIX bridge screen: ENV HOLD on, ARP the NW machine,
+                                                       * OCT- / OCT+ the keyboard moved, the keys held, C4 */
+        uint32_t m = rc_leds(fm1_in.notes);
+        for (k = 0; k < FM1_NCOL; k++)
+            nl[k] = 0;
+        led_put(nl, panel.btn[B_PLAY], song.playing && ((song.tick / 64u) & 1u) == 0u);
+        led_put(nl, panel.btn[B_ENV], rc.hold);
+        led_put(nl, panel.btn[B_ARP], rc.mach == RC_NW);
+        led_put(nl, panel.btn[B_OCTDN], rc.oct < 0);
+        led_put(nl, panel.btn[B_OCTUP], rc.oct > 0);
+        for (k = 0; k < 27u; k++)
+            led_put(nl, 14u + k, (int)((m >> k) & 1u));
+        leds_out(nl, nb, beats);
+        return;
+    }
     if (ui.cue_map) {                                 /* SAVE held: the cue map (project.c cue_led): white keys
                                                        * 1..4 the slots, the black keys (CUE_BK) the variations */
         uint32_t ms = fm1_ticks() / (1000u * FM1_TICKS_PER_US);
@@ -736,7 +751,7 @@ static uint32_t btn_hold(uint32_t *t0, uint32_t label, uint32_t now, int hold_ok
 #define FX_DOWN 1u
 #define FX_OPEN 2u
 #define FX_DEAD 4u
-static int fx_allowed(void) { return !ui.menu && !ui.confirm && !name_on() && !ui.mute && !ui.tools && !pl_on(); }
+static int fx_allowed(void) { return !ui.menu && !ui.confirm && !name_on() && !ui.mute && !ui.tools && !pl_on() && !ui.dpx_bridge; }
 /* fixes 2026-10-21 item 7: PERFORM has KNOB 1..4 (fx_layer reads them; set each pass): the page's loop leaves them
  * alone, so detents that come in after fx_layer's read wait for its next one instead of reaching the page under it.
  * 1 PERFORM's; 2 the pass it stops being (FX let go): the detents read then are still the macros', the page's loop
@@ -853,6 +868,7 @@ static void dpx_bridge_input(uint32_t now)
         fired = 1;
         ui.dpx_bridge = !ui.dpx_bridge;                  /* toggle: the same chord opens it and closes it */
         ui.force = 1;
+        rc_open(ui.dpx_bridge);                          /* dpx_remote.c: the keys, knobs and buttons are its */
         if (ui.dpx_bridge)
             grid_drop_holds();                          /* a grid key held edits nothing under it, as GLO's / SEQ's */
     }
@@ -953,7 +969,7 @@ static void rec_fill(uint32_t now)
         return;
     }
     if (!fill_on && ui.rec_t0 && !(ui.rec_t0 & 2u) && cur_fam() != FAM_SEQ && !ui.menu && !ui.confirm &&
-        !name_on() && !pl_on() && !ui.mute && !ui.tools && !ui.ml.on &&
+        !name_on() && !pl_on() && !ui.mute && !ui.tools && !ui.ml.on && !ui.dpx_bridge &&
         now - (ui.rec_t0 & ~3u) >= FILL_HOLD_MS * 1000u * FM1_TICKS_PER_US) {
         fill_on = 1;
         ui.rec_t0 |= 2u;                                /* (no tap on the release) */
@@ -965,7 +981,7 @@ static void rec_fill(uint32_t now)
 #define CUE_OPEN 2u
 #define CUE_DEAD 4u
 #define CUE_PLAIN 8u
-static int cue_dead(void) { return ui.menu || ui.confirm || name_on() || pl_on() || ui.mute || ui.tools; }
+static int cue_dead(void) { return ui.menu || ui.confirm || name_on() || pl_on() || ui.mute || ui.tools || ui.dpx_bridge; }
 static int cue_owns_keys(void)                         /* SAVE held (GLO not): the keys pressed now are the map's */
 {
     return ((fm1_in.buttons >> panel.btn[B_SAVE]) & 1u) && !((fm1_in.buttons >> panel.btn[B_GLO]) & 1u) &&
@@ -1223,7 +1239,7 @@ static void ocd_poll(uint32_t now)
  * or it was pressed under the menu, NAME, the PRESETS list, the MUTE screen, PERFORM or a dialog */
 static void env_poll(uint32_t now, uint32_t pressed)
 {
-    int busy = ui.menu || name_on() || pl_on() || ui.mute || ui.tools || ui.layer || fx_knobs || ui.confirm;
+    int busy = ui.menu || name_on() || pl_on() || ui.mute || ui.tools || ui.layer || fx_knobs || ui.confirm || ui.dpx_bridge;
     if ((pressed >> panel.btn[B_ENV]) & 1u)
         ui.env_t0 = ((now | 1u) & ~2u) | (busy ? 2u : 0u);   /* (the clock's own bit 1 cleared: it is the flag) */
     if (ui.env_t0 && !((fm1_in.buttons >> panel.btn[B_ENV]) & 1u)) {
@@ -1329,14 +1345,28 @@ static void ui_input(void)
                                                          * simultaneous instances it listens to (2026-12-15, at the
                                                          * author's request: one encoder each, so switching pages
                                                          * never switches the monitored sequence by accident);
-                                                         * nothing else */
-        int32_t s;
+                                                         * the keys,
+                                                         * KNOB 1..4, OCT-/+ and FX SCL ENV LFO EDIT ARP are
+                                                         * DATAPHYSIX's remote control (dpx_remote.c) */
+        static void (*const act[NB])(void) = {[B_FX] = rc_gen, [B_SCL] = rc_gen_bass, [B_ENV] = rc_hold,
+                                              [B_LFO] = rc_reset, [B_EDIT] = rc_undo, [B_ARP] = rc_machine};
+        uint32_t b;
         if ((pressed >> panel.btn[B_PLAY]) & 1u)
             play_press();
+        for (b = 0; b < NB; b++)
+            if (act[b] && ((pressed >> panel.btn[b]) & 1u))
+                act[b]();
+        if ((pressed >> panel.btn[B_OCTDN]) & 1u)
+            rc_octave(-1);
+        if ((pressed >> panel.btn[B_OCTUP]) & 1u)
+            rc_octave(1);
         if ((s = panel_enc(EN_SELECT)) != 0)
             dpx_bridge_cycle_page(s);
         if ((s = panel_enc(EN_PRESET)) != 0)
             dpx_bridge_cycle_channel(s);
+        for (b = 0; b < 4u; b++)
+            if ((s = panel_enc(EN_K1 + b)) != 0)
+                rc_knob(b, s);
         enc_drop();
         return;
     }

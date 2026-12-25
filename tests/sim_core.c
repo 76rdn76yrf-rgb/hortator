@@ -190,6 +190,15 @@ uint32_t sim_key_leds(void)                               /* bit n = note key n 
 uint32_t sim_playing(void) { return song.playing != 0u; }
 uint16_t *sim_fb(void) { return fb; }
 float *sim_audio(void) { return sim_out; }
+uint32_t sim_midi_out(void)                              /* the DATAPHYSIX remote's next message (dpx_remote.c), 0 none:
+                                                           * status << 16 | data 1 << 8 | data 2 */
+{
+    uint32_t p;
+    if (rc_sim_r == rc_sim_w)
+        return 0;
+    p = rc_sim_q[rc_sim_r++ % 64u];
+    return ((p >> 8) & 0xFFu) << 16 | ((p >> 16) & 0x7Fu) << 8 | ((p >> 24) & 0x7Fu);
+}
 uint8_t *sim_flash(void) { return hflash; }
 uint32_t *sim_flash_dirty(void) { return sim_dirty; }
 void sim_flash_clean(void) { memset(sim_dirty, 0, sizeof sim_dirty); }

@@ -56,6 +56,11 @@ export class Fm1Sim {
   dpxCc(ch, cc, v) { this.x.sim_dpx_cc(ch, cc, v); }          // DATAPHYSIX bridge test harness: a CC (79-126) on
                                                                // 0-indexed channel ch (8..15 = channel 9..16), from
                                                                // Web MIDI (dpx_midi.js) or by hand
+  midiOut() {                                                  // the DATAPHYSIX remote's messages since the last call
+    const out = [];
+    for (let p; (p = this.x.sim_midi_out()) !== 0;) out.push([p >> 16 & 0xFF, p >> 8 & 0x7F, p & 0x7F]);
+    return out;
+  }
   enc(role, steps) { this.x.sim_enc(role, steps); }           // role: EN_SELECT .. EN_K4, + = clockwise
   master(v) { this.x.sim_master(Math.max(0, Math.min(1023, Math.round(v)))); }
   releaseAll() {

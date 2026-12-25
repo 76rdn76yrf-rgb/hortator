@@ -37,6 +37,8 @@ class Fm1Processor extends AudioWorkletProcessor {
     const { left, right, uiFrames } = this.sim.render(out[0].length);
     out[0].set(left);
     if (out[1]) out[1].set(right);
+    const midi = this.sim.midiOut();
+    if (midi.length) this.port.postMessage({ t: 'midi', midi });
     if (uiFrames) {
       const fb = this.sim.fb();
       this.port.postMessage({ t: 'frame', fb, leds: this.sim.leds(), keyLeds: this.sim.keyLeds() }, [fb.buffer]);
