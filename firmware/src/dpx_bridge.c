@@ -231,11 +231,13 @@ static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
 {
     if (ch == 15u) {                                    /* channel 16 only, regardless of dpx_bridge_channel() */
         if (cc == 127u) {
-            dpx_bridge_set_channel(v * 7u / 127u);
+            dpx_bridge_set_channel((v * 7u + 63u) / 127u);   /* 2026-12-25: rounded, not truncated: an 8-step
+                                                               * knob sends round(i * 127 / 7), and 18, 36, 54 fell
+                                                               * one position short (channels 10, 11, 12) */
             return 1;
         }
         if (cc == 100u) {
-            dpx_bridge_set_page(v * (DPX_PG_COUNT - 1u) / 127u);
+            dpx_bridge_set_page((v * (DPX_PG_COUNT - 1u) + 63u) / 127u);   /* rounded, same reason */
             return 1;
         }
     }

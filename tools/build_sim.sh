@@ -7,6 +7,8 @@
 #   tools/build_sim.sh --ref main       the firmware of a commit / branch (exported into build/sim/src, with this
 #                                       checkout's simulator files laid over it; no branch is touched)
 #   tools/build_sim.sh --host-only      generated headers + host test only (no Docker, no node); combines with --ref
+#   tools/build_sim.sh --zig            the wasm with Zig's bundled clang (pip3 install ziglang) instead of emscripten
+#                                       in Docker: same sources and exports, for a machine without Docker
 #   tools/build_sim.sh --preview        also build/sim/preview/: the site's layout (the landing page at /, the installer
 #                                       at webapp/installer/, assembled as web/make_site.py does, with no firmware
 #                                       package: it shows "could not load" and cannot install)
@@ -20,10 +22,11 @@ PY=${PYTHON:-python3}
 export PYTHONDONTWRITEBYTECODE=1                      # no __pycache__ next to tools/build.py: output stays in build/sim
 OUT=build/sim
 GEN=$OUT/gen
-HOST_ONLY=0 REF= PREVIEW=0 PACKAGE=
+HOST_ONLY=0 REF= PREVIEW=0 PACKAGE= ZIG=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --host-only) HOST_ONLY=1 ;;
+        --zig) ZIG=1 ;;
         --preview) PREVIEW=1 ;;
         --package) PACKAGE=${2:?--package needs a .fwsc file}; shift ;;
         --ref) REF=${2:?--ref needs a commit or branch}; shift ;;
@@ -111,19 +114,27 @@ gzip -9 -n -f -k "$OUT/features.bin"
 [ "$HOST_ONLY" = 1 ] && exit 0
 
 # 3. wasm: emscripten in Docker (pinned), the same sim core, no JS glue (web/sim/engine.js loads it)
-IMG=emscripten/emsdk:6.0.11
-if ! docker info >/dev/null 2>&1; then
-    [ "$(uname)" = Darwin ] && open -a Docker
-    for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
-fi
 EXPORTS=_sim_init,_sim_render,_sim_frame,_sim_btn,_sim_key,_sim_enc,_sim_master,_sim_leds,_sim_key_leds,_sim_fb,_sim_audio,_sim_flash,_sim_dpx_cc
 EXPORTS=$EXPORTS,_sim_flash_reset,_sim_flash_dirty,_sim_flash_clean,_sim_playing
 EXPORTS=$EXPORTS,_lab_reset,_lab_model,_lab_param,_lab_global,_lab_step,_lab_play,_lab_hit,_lab_perf,_lab_watch,_lab_mute,_lab_motion,_lab_knob,_lab_motion_clear,_lab_select,_lab_render_mono
 EXPORTS=$EXPORTS,_lab_note,_lab_voice,_lab_grids,_lab_buf,_lab_probes,_lab_probe_count,_lab_probe_clear,_lab_probe_size
-docker run --rm -v "$PWD":/src -w /src -u "$(id -u):$(id -g)" -e EM_CACHE=/src/$OUT/emcache "$IMG" \
-    emcc -O2 -sSTANDALONE_WASM --no-entry -sINITIAL_MEMORY=8MB -sSTACK_SIZE=256KB -sEXPORTED_FUNCTIONS="$EXPORTS" \
-    -Wno-unused-function -Wno-int-to-pointer-cast -Wno-macro-redefined "${DEFS[@]}" \
-    -I"$GEN" -I"$ROOT/firmware/src" -I"$ROOT/tests" -o "$OUT/fm1sim.wasm" "$ROOT/tests/sim_core.c"
+if [ "$ZIG" = 1 ]; then
+    FL=(); for e in $(echo "$EXPORTS" | tr ',' ' '); do FL+=("-Wl,--export=${e#_}"); done
+    "$PY" -m ziglang cc -target wasm32-wasi -mexec-model=reactor -O2 -s -fno-sanitize=all "${FL[@]}" \
+        -Wl,-z,stack-size=262144 -Wno-unused-function -Wno-int-to-pointer-cast -Wno-macro-redefined -Wno-date-time \
+        -Wno-misleading-indentation "${DEFS[@]}" \
+        -I"$GEN" -I"$ROOT/firmware/src" -I"$ROOT/tests" -o "$OUT/fm1sim.wasm" "$ROOT/tests/sim_core.c" -lm
+else
+    IMG=emscripten/emsdk:6.0.11
+    if ! docker info >/dev/null 2>&1; then
+        [ "$(uname)" = Darwin ] && open -a Docker
+        for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+    fi
+    docker run --rm -v "$PWD":/src -w /src -u "$(id -u):$(id -g)" -e EM_CACHE=/src/$OUT/emcache "$IMG" \
+        emcc -O2 -sSTANDALONE_WASM --no-entry -sINITIAL_MEMORY=8MB -sSTACK_SIZE=256KB -sEXPORTED_FUNCTIONS="$EXPORTS" \
+        -Wno-unused-function -Wno-int-to-pointer-cast -Wno-macro-redefined "${DEFS[@]}" \
+        -I"$GEN" -I"$ROOT/firmware/src" -I"$ROOT/tests" -o "$OUT/fm1sim.wasm" "$ROOT/tests/sim_core.c"
+fi
 
 # 4. the page next to it, with the source it was built from (GPL-3.0: the page links source.tar.gz), then the glue
 #    test on the built wasm

@@ -209,7 +209,7 @@ int main(void)
     sim_dpx_cc(15u, 127, 127);                           /* channel 16, index 7 */
     check("CC127 on channel 16, value 127: channel 16", dpx_bridge_channel() == 15u);
     sim_dpx_cc(15u, 127, 64);                            /* channel 16, a mid-range value */
-    check("CC127 mid-value: a middle channel", dpx_bridge_channel() == 8u + (64u * 7u / 127u));
+    check("CC127 mid-value: a middle channel", dpx_bridge_channel() == 8u + ((64u * 7u + 63u) / 127u));
     sim_dpx_cc(15u, 109, 55);                            /* a normal bridge CC on the channel now being watched */
     check("ordinary bridge data still works after a remote select", dpx.steps[0].pitch == 55u
           || dpx_bridge_channel() != 15u);               /* only meaningful if the remote select landed on 16 */
@@ -234,7 +234,7 @@ int main(void)
     sim_dpx_cc(15u, 100, 127);                           /* channel 16: index 7, the last page */
     check("CC100 on channel 16, value 127: CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
     sim_dpx_cc(15u, 100, 64);                            /* channel 16: a mid-range value */
-    check("CC100 mid-value: a middle page", dpx_bridge_page() == 64u * (DPX_PG_COUNT - 1u) / 127u);
+    check("CC100 mid-value: a middle page", dpx_bridge_page() == (64u * (DPX_PG_COUNT - 1u) + 63u) / 127u);
     check("CC100 never touched the channel", dpx_bridge_channel() == 15u);
     sim_dpx_cc(15u, 109, 42);                           /* ordinary bridge data, still on the watched channel */
     check("switching page kept the steps: pitch still there", dpx.steps[0].pitch == 42u);

@@ -23,6 +23,8 @@ cd build/sim && python3 -m http.server 8001
 - Node 18 or newer, for the glue test.
 - A C compiler (`cc`).
 
+`tools/build_sim.sh --zig` compiles the wasm with Zig's bundled clang (`pip3 install ziglang`) instead of Docker.
+
 `tools/build_sim.sh --host-only` stops after the headless C test: no Docker, no node.
 
 **Another firmware version:** `tools/build_sim.sh --ref main` (any branch or commit) builds the simulator from that

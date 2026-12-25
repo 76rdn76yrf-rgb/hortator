@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Fm1Sim, FS } from '../web/sim/engine.js';
+import { onCC } from '../web/sim/dpx_midi.js';
 
 const DIR = process.argv[2] || 'build/sim';
 const WASM = readFileSync(join(DIR, 'fm1sim.wasm'));
@@ -645,3 +646,15 @@ test('lab: the pump under an MD kick: BDTRX keys the compressor, an ACID line (n
   assert.equal(off.gr, 0);
 });
 
+test('DATAPHYSIX bridge: every CC of the script\'s BRIDGE_CC table reaches the firmware, on channels 9-16 only', () => {
+  const got = [];
+  const midi = onCC(m => got.push(`${m.ch}:${m.cc}`));
+  const cc = (status, n) => midi({ data: [status, n, 64] });
+  const table = [79, ...Array.from({ length: 20 }, (_, i) => 80 + i), 101, 102, 103, 104, 105, 106, 107,
+    ...Array.from({ length: 12 }, (_, i) => 108 + i)];
+  for (const n of table) cc(0xBF, n);
+  assert.deepEqual(got, table.map(n => `15:${n}`));
+  got.length = 0;
+  cc(0xBF, 78); cc(0xB7, 108); cc(0x9F, 108); cc(0xBA, 100);   // below the range, channel 8, a note, CC100 off channel 16
+  assert.deepEqual(got, []);
+});

@@ -127,3 +127,18 @@ Ajouté ce soir pour nourrir ce simulateur avec le MIDI réel de Logic, sans att
    que `dpx_midi.js` reçoit bien les CC et anime l'écran en direct.
 3. En parallèle, pour la vraie machine : monter la toolchain JieLi + SDK AC79 et obtenir une
    compilation complète propre du `.fwsc`, pour que l'install soit prête dès réception en janvier 2027.
+
+## 2026-12-25 : premier essai de bout en bout, et état
+
+- **Simulateur compilé sans Docker** (`tools/build_sim.sh --zig`), dans la session de Claude. Les tests de la page
+  passent sur ce wasm.
+- **Chaîne complète vérifiée dans Chromium** avec un port MIDI simulé : les CC réellement produits par
+  `DATAPHYSIX_ROTO_CONTROL.js` 20.239 en lecture (API Scripter simulée) passent par `dpx_midi.js`, le worklet et le
+  décodeur, et l'écran montre notes, vélocité, gate, CC A/B/C, tonalité et boucle. Ce n'est toujours ni Logic, ni un
+  vrai bus IAC, ni un FM-1.
+- **Deux défauts trouvés et corrigés** : CC79 (type du pas édité) filtré par la page du simulateur ; sélecteurs
+  CC127 / CC100 arrondis vers le bas (positions 2 à 4 d'un potard à 8 crans décalées d'une place).
+- **`.fwsc` pas encore compilé** : les serveurs de JieLi (`pkgman.jieliapp.com`) et `gitee.com` sont refusés par le
+  réseau de la session. À faire sur le Mac de l'auteur (`BUILDING.md`).
+- **Reste à concevoir** : mode télécommande (touches vers des notes canal 1, potards et boutons vers des CC de
+  DATAPHYSIX ; aujourd'hui les touches n'envoient aucun MIDI) et l'écran inspiré de l'ARP 1601.

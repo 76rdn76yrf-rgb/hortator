@@ -18,7 +18,8 @@
 // got through was shown regardless of which channel PRESET was tuned to. Now every channel 9-16 is let through,
 // tagged with its real channel, and the firmware's own dpx_bridge_channel() check (seq.c, exercised here through
 // sim_dpx_cc(ch, cc, v)) decides whether it's the one currently being watched -- exactly as on real hardware.
-const CC_LO = 80, CC_HI = 126;                          // dpx_bridge.c's per-channel bridge data range: 80-97 song
+const CC_LO = 79, CC_HI = 126;                          // dpx_bridge.c's per-channel bridge data range: 79 edited step
+                                                         // type (script 20.237, before: 126), 80-97 song
                                                          // name + BPM (2026-12-22, script 20.224) and 108-126 the
                                                          // step/edit/bend packets (2026-12-22 fix: this file's range
                                                          // was never widened when the name/BPM feature was added on
@@ -40,7 +41,7 @@ const REMOTE_SELECT_CH = 15;                            // 2026-12-16 fix: these
                                                          // (see dpx_bridge.c's dpx_bridge_cc_any() for the story)
 const PREF_KEY = 'dpxMidiPortId';
 
-function onCC(send) {
+export function onCC(send) {
   return e => {
     const [status, cc, value] = e.data;
     if ((status & 0xF0) !== 0xB0) return;

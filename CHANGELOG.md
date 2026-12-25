@@ -5,6 +5,11 @@ released yet are listed under Unreleased.
 
 ## Unreleased
 
+- **DATAPHYSIX bridge: the remote channel and page selectors land on the right step.** CC127 (channel) and CC100
+  (page) were rounded down, so an 8-step knob's positions 2, 3 and 4 picked the channel or page before the one they
+  name. They now go to the nearest position.
+- **Simulator: the edited step's type reaches the bridge screen.** The page let CC80-126 through; DATAPHYSIX 20.237
+  sends the edited step's type on CC79. `tools/build_sim.sh --zig` builds the simulator without Docker.
 - **DATAPHYSIX bridge: key and loop on screen.** The bridge screen now shows the sequence's key at the start of the
   header's second line and a short bar under every step inside the loop (CC98 loop start, CC99 loop length, CC101
   root, sent by DATAPHYSIX since its version 20.228). Before, these three CCs were not decoded and went on to MIDI

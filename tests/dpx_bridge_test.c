@@ -167,6 +167,27 @@ int main(void)
     dpx_bridge_cc(119, 7); dpx_bridge_cc(120, 77); dpx_bridge_cc(126, 127);
     check("EDIT (old numbers 120/126) still decoded", dpx.steps[7].velocity == 77 && dpx.steps[7].type == 3);
 
+    /* 16) 2026-12-25: an 8-step knob sends round(i * 127 / 7): every position reaches its own channel (CC127) and page
+     * (CC100); the S1 script's channel table (27, 45, 63, 81, 99, 117 -> channels 10..15) still does too */
+    {
+        static const uint8_t s1[6] = { 27, 45, 63, 81, 99, 117 };
+        int chan = 1, page = 1, tab = 1;
+        for (i = 0; i < 8; i++) {
+            uint32_t v = (i * 127u * 2u + 7u) / 14u;
+            dpx_bridge_cc_any(15, 127, v);
+            chan &= dpx_bridge_channel() == 8u + i;
+            dpx_bridge_cc_any(15, 100, v);
+            page &= dpx_bridge_page() == i;
+        }
+        for (i = 0; i < 6; i++) {
+            dpx_bridge_cc_any(15, 127, s1[i]);
+            tab &= dpx_bridge_channel() == 9u + i;
+        }
+        check("SELECT: 8 knob positions -> channels 9..16", chan);
+        check("SELECT: 8 knob positions -> the 8 pages", page);
+        check("SELECT: the S1 script's table -> channels 10..15", tab);
+    }
+
     printf(fails ? "FAILED (%d)\n" : "OK dpx_bridge: PLAY/EDIT/BEND/SONG packets decoded per DATAPHYSIX's BRIDGE_CC table\n",
            fails);
     return fails ? 1 : 0;
