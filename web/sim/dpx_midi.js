@@ -58,13 +58,18 @@ export function onCC(send) {
     const [status, cc, value] = e.data;
     if ((status & 0xF0) !== 0xB0) return;
     const ch = status & 0x0F;                           // 0-indexed: 8..15 = MIDI channel 9..16
+    // 2026-12-25 (élargi) : la trace précédente ne logguait que CC100/127 sur le canal 16, et un seul CC100=127
+    // isolé a quand même été vu au Stop après un rebuild complet, script 20.242 seul en piste, S1 débranché,
+    // aucune autre appli MIDI ouverte. On trace maintenant TOUT CC reçu sur le canal 16 (pas seulement
+    // page/canal), pour voir si CC100 arrive seul ou accompagné (CC101 = RPN MSB, le duo standard CC100+101
+    // étant le "RPN Null" que beaucoup d'implémentations MIDI envoient pour désélectionner un paramètre RPN en
+    // cours -- CC98/99/100/101 sont des numéros réservés par la norme MIDI, NRPN LSB/MSB et RPN LSB/MSB, pas de
+    // simples CC libres). A retirer une fois la vraie source trouvée.
+    if (ch === REMOTE_SELECT_CH) {
+      console.log(`[DPX debug] ${performance.now().toFixed(0)}ms  ch${ch + 1}  CC${cc}=${value}`);
+    }
     if (REMOTE_SELECT.includes(cc)) {
       if (ch === REMOTE_SELECT_CH) {
-        // 2026-12-25 (the author's report: the bridge screen still jumps to "DPX CC C" at Stop / step 1 even after
-        // dpx_bridge.c's debounce): logged here, at the point this message is actually received by the browser, so
-        // the real traffic at the moment of the bug can be read straight from the console (F12 > Console) instead
-        // of guessed at again. Remove once the real cause is found and fixed.
-        console.log(`[DPX debug] ${performance.now().toFixed(0)}ms  ch${ch + 1}  CC${cc}=${value}  (${cc === CC_PAGE_SELECT ? 'PAGE' : 'CHANNEL'} select)`);
         send({ t: 'dpxcc', ch, cc, value });
       }
       return;
