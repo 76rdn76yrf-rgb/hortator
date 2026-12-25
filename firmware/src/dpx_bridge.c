@@ -70,6 +70,16 @@ static uint8_t dpx_ch = 15u;
  * through dpx_bridge_cycle_page() / dpx_bridge_set_page(), and ui_draw.c reads it back with dpx_bridge_page()
  * (2026-12-16, replacing the former ui.dpx_page field, same storage rules as dpx_ch above) */
 static uint8_t dpx_page;
+static int32_t dpx_page_pend = -1;   /* 2026-12-25 (the author's report): a page picked by remote CC100 (the S1's
+                                      * LFO knob, continuous, relayed by DATAPHYSIX_S1_VIEW.js) was flashing to
+                                      * DPX_PG_CCC at step 1 and reverting to it at Stop, whatever page was chosen --
+                                      * a single one-off CC100 value, not a deliberate knob turn (which sends a
+                                      * smooth run of CC messages, several of which quantize to the same page).
+                                      * dpx_bridge_cc_any_remote_page below now requires the SAME target page on two
+                                      * CC100 messages in a row before it actually switches dpx_page; a lone stray
+                                      * value is held pending and dropped the moment anything else arrives (another
+                                      * page, or the pending slot being read without confirmation by the next call).
+                                      * EN_SELECT (ui_input.c dpx_panel) is untouched -- it still switches at once. */
 
 static uint32_t dpx_bridge_channel(void) { return dpx_ch; }
 static uint32_t dpx_bridge_page(void) { return dpx_page; }
@@ -237,7 +247,11 @@ static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
             return 1;
         }
         if (cc == 100u) {
-            dpx_bridge_set_page((v * (DPX_PG_COUNT - 1u) + 63u) / 127u);   /* rounded, same reason */
+            uint32_t target = (v * (DPX_PG_COUNT - 1u) + 63u) / 127u;      /* rounded, same reason */
+            if (dpx_page_pend == (int32_t)target)
+                dpx_bridge_set_page(target);          /* confirmed by a second message: a real knob turn */
+            else
+                dpx_page_pend = (int32_t)target;       /* first sighting: held, not applied yet */
             return 1;
         }
     }
