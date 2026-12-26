@@ -3250,17 +3250,17 @@ static void draw_dpx_bridge(void)
                         cv_rect(((int32_t)w - gw) / 2, (int32_t)h - 4, gw, 2, ink);
                 }
             }
-        } else if (barv >= 0) {                         /* a bar page (VELO/GATE/CC A/B/C): the cell itself is
-                                                         * always the plain background, the bar (not the cell's
-                                                         * active/cursor state) is what's dark, and grows with the
-                                                         * value -- the STEPS-page active/cursor colouring the lines
-                                                         * above compute inverts that (2026-12-15, the author found
-                                                         * the first version backwards: a low value drew a mostly-
-                                                         * dark cell with a light notch, instead of a mostly-empty
-                                                         * one with a short dark bar) */
-            int32_t ih = (int32_t)h - 2, bh = barv * ih / 127;
-            if (bh > 0)
-                cv_rect(1, (int32_t)h - 1 - bh, (int32_t)w - 2, bh, ink);
+        } else if (barv >= 0) {                         /* a bar page (VELO/GATE/CC A/B/C) : rendu "fader", a la
+                                                         * demande de l'auteur (photo d'un ARP 1601 / AP16 Sequencer,
+                                                         * 2026-12-26) -- un rail fin et permanent plutot qu'un
+                                                         * simple remplissage qui grossit depuis le bas : plus pres
+                                                         * d'une vraie glissiere de synthe modulaire, et la position
+                                                         * du curseur se lit meme a une valeur tres basse (2026-12-15,
+                                                         * l'ancien remplissage etait presque invisible pres de 0) */
+            int32_t ih = (int32_t)h - 8, rail = (int32_t)w / 2 - 1;
+            int32_t cy = (int32_t)h - 4 - barv * ih / 127;        /* position du curseur, bas = 0, haut = 127 */
+            cv_dither(rail, 4, 2, (int32_t)h - 8, ink);           /* rail pointille : la glissiere a vide */
+            cv_rect(2, cy - 2, (int32_t)w - 4, 4, ink);           /* curseur plein, centre sur sa position */
         } else if (dpx_bridge_page() == DPX_PG_GLIDE && s->type == 2u) {    /* GLIDE (2026-12-26, l'auteur : un
                                                                             * mot "GLD" dans une case pleine se lit
                                                                             * comme n'importe quel autre pas a l'oeil

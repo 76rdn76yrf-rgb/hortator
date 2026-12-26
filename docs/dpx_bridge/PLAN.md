@@ -186,3 +186,12 @@ Ajouté ce soir pour nourrir ce simulateur avec le MIDI réel de Logic, sans att
   `tests/sim_dpx_test.c` (écran complet, framebuffer) n'a pas pu être rejoué dans cet environnement
   (toolchain Linux incompatible avec `tools/build_sim.sh`, voir le reste de ce document) : à relancer par
   l'auteur sur sa machine avant de considérer ces deux écrans vérifiés en conditions réelles.
+
+## 2026-12-26 (suite) : rendu "fader" sur les pages VELO/GATE/CC A/B/C, inspiré de l'ARP 1601 / AP16
+
+L'auteur a partagé une photo du module Cherry Audio AP16 Sequencer (recréation de l'ARP 1601) en demandant si on
+pouvait s'en inspirer visuellement. L'écran DATAPHYSIX ne peut pas reproduire la glissière physique, mais le
+principe se transpose : les pages à barre (VELO, GATE, CC A/B/C) dessinaient un simple remplissage qui grossit
+depuis le bas de la case -- à peine visible pour une valeur basse. Remplacé par un rail pointillé permanent
+(`cv_dither`, toute la hauteur de la case) plus un curseur plein centré sur sa position (`cy`), comme une vraie
+glissière : la position se lit même près de 0, et ça ressemble davantage à un fader qu'à un simple VU-mètre.
