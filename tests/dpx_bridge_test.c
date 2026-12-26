@@ -167,8 +167,10 @@ int main(void)
     dpx_bridge_cc(119, 7); dpx_bridge_cc(120, 77); dpx_bridge_cc(126, 127);
     check("EDIT (old numbers 120/126) still decoded", dpx.steps[7].velocity == 77 && dpx.steps[7].type == 3);
 
-    /* 16) 2026-12-25: an 8-step knob sends round(i * 127 / 7): every position reaches its own channel (CC127) and page
-     * (CC100); the S1 script's channel table (27, 45, 63, 81, 99, 117 -> channels 10..15) still does too */
+    /* 16) 2026-12-25: an 8-step knob sends round(i * 127 / 7): every position reaches its own channel (CC127, which
+     * stays an 8-way remote selector independent of the bridge's own page count); the S1 script's channel table
+     * (27, 45, 63, 81, 99, 117 -> channels 10..15) still does too. Page count (CC100) is DPX_PG_COUNT-wide instead
+     * (DPX_PG_BEND added 2026-12-26: 9 pages now, not 8 -- generalised here so a future page needs no edit here) */
     {
         static const uint8_t s1[6] = { 27, 45, 63, 81, 99, 117 };
         int chan = 1, page = 1, tab = 1;
@@ -176,6 +178,9 @@ int main(void)
             uint32_t v = (i * 127u * 2u + 7u) / 14u;
             dpx_bridge_cc_any(15, 127, v);
             chan &= dpx_bridge_channel() == 8u + i;
+        }
+        for (i = 0; i < DPX_PG_COUNT; i++) {
+            uint32_t v = (i * 127u * 2u + (DPX_PG_COUNT - 1u)) / (2u * (DPX_PG_COUNT - 1u));
             dpx_bridge_cc_any(15, 100, v);                 /* 20.242 (hortator) : la premiere valeur est juste */
             dpx_bridge_cc_any(15, 100, v);                 /* retenue, confirmee seulement sur la seconde */
             page &= dpx_bridge_page() == i;
@@ -185,7 +190,7 @@ int main(void)
             tab &= dpx_bridge_channel() == 9u + i;
         }
         check("SELECT: 8 knob positions -> channels 9..16", chan);
-        check("SELECT: 8 knob positions -> the 8 pages (confirmed twice each)", page);
+        check("SELECT: DPX_PG_COUNT knob positions -> all the pages (confirmed twice each)", page);
         check("SELECT: the S1 script's table -> channels 10..15", tab);
     }
 
@@ -202,7 +207,8 @@ int main(void)
         dpx_bridge_cc_any(15, 100, 42);                     /* a different, unrelated value arrives right after */
         check("STRAY CC100: a different value right after still doesn't switch", dpx_bridge_page() == DPX_PG_STEPS);
         dpx_bridge_cc_any(15, 100, 42);                      /* now that value repeats: a real turn, confirmed */
-        check("STRAY CC100: a value that DOES repeat still switches normally", dpx_bridge_page() == DPX_PG_GLIDE);
+        check("STRAY CC100: a value that DOES repeat still switches normally",
+              dpx_bridge_page() == (42u * (DPX_PG_COUNT - 1u) + 63u) / 127u);
     }
 
     printf(fails ? "FAILED (%d)\n" : "OK dpx_bridge: PLAY/EDIT/BEND/SONG packets decoded per DATAPHYSIX's BRIDGE_CC table\n",

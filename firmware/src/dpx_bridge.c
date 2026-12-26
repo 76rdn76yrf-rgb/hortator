@@ -24,7 +24,12 @@
 /* the bridge screen's pages (ui_input.c dpx_panel turns ui.dpx_page with SELECT; ui_draw.c draw_dpx_bridge reads it,
  * 2026-12-15, at the author's request for a per-field view like yesterday's iPhone bridge page's tabs) */
 enum { DPX_PG_STEPS, DPX_PG_NOTES, DPX_PG_GLIDE, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC,
+       DPX_PG_BEND,              /* 2026-12-26 (l'auteur) : retour visuel de la courbe de BEND, ajoutee en derniere
+                                  * page pour ne pas decaler l'ordre des pages existantes (tests host compris) */
        DPX_PG_COUNT };
+
+#define DPX_BEND_HIST 60u        /* longueur de l'historique de bend_val affiche par la page DPX_PG_BEND
+                                  * (ui_draw.c draw_dpx_bend) : un echantillon par paquet CC116 recu */
 
 typedef struct {
     uint8_t type;          /* 0 off, 1 note, 2 glide, 3 tie (decoded from the 0/42/85/127 encoding) */
@@ -42,6 +47,10 @@ typedef struct {
     uint8_t cur_step;          /* last CC108: the playing cursor, advances even on a silent/disabled step */
     uint8_t edit_step;         /* last CC119: which step an edit packet (120-126) refers to */
     uint8_t bend_val, bend_style, bend_on;
+    uint8_t bend_hist[DPX_BEND_HIST]; /* bend_hist[0] = le plus recent echantillon de bend_val, decale a chaque
+                                       * CC116 (voisin le plus ancien en dernier) : draw_dpx_bend (ui_draw.c) le lit
+                                       * tel quel pour tracer une courbe qui defile */
+    uint8_t bend_hist_n;              /* nombre d'echantillons deja recus, plafonne a DPX_BEND_HIST */
     uint8_t name_raw[DPX_NAME_LEN];   /* CC80-95 as received, one byte per position, space (32) until set */
     char name[DPX_NAME_LEN + 1u];    /* name_raw with trailing spaces trimmed and a terminator added, recomputed
                                       * by dpx_name_trim on every CC80-95 (dpx_bridge.c keeps this in sync so
@@ -205,7 +214,20 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     case 113: dpx.steps[dpx.cur_step].cc_a = (uint8_t)v; return 1;
     case 114: dpx.steps[dpx.cur_step].cc_b = (uint8_t)v; return 1;
     case 115: dpx.steps[dpx.cur_step].cc_c = (uint8_t)v; return 1;
-    case 116: dpx.bend_val = (uint8_t)v; return 1;
+    case 116: {                                       /* 2026-12-26 (l'auteur) : courbe de bend, un echantillon
+                                                        * par paquet (le script republie CC116 en continu pendant
+                                                        * que le BEND tourne, bendTick) ; decalage simple, pas une
+                                                        * file circulaire indicee : DPX_BEND_HIST est petit (60) et
+                                                        * ce CC arrive au rythme MIDI, pas au rythme audio */
+        uint32_t k;
+        for (k = DPX_BEND_HIST - 1u; k > 0u; k--)
+            dpx.bend_hist[k] = dpx.bend_hist[k - 1u];
+        dpx.bend_hist[0] = (uint8_t)v;
+        if (dpx.bend_hist_n < DPX_BEND_HIST)
+            dpx.bend_hist_n++;
+        dpx.bend_val = (uint8_t)v;
+        return 1;
+    }
     case 117: dpx.bend_style = (uint8_t)v; return 1;
     case 118: dpx.bend_on = v ? 1u : 0u; return 1;
     case 119: dpx.edit_step = (uint8_t)(v % DPX_STEPS); return 1;

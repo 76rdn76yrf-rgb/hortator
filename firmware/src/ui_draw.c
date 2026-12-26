@@ -3017,8 +3017,44 @@ static void draw_columns(void)
  * feeds it (tests/dpx_bridge_test.c) and the chord / toggle / page switch (tests/sim_dpx_test.c, simulator only);
  * this function itself has not been seen on a screen, real or simulated (no pixel-level test). */
 static const char *const DPX_PG_NAME[DPX_PG_COUNT] = {
-    "DPX STEPS", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C"
+    "DPX STEPS", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C", "DPX BEND"
 };
+
+/* DPX_PG_BEND (2026-12-26, l'auteur : retour visuel de la courbe qui agit sur le BEND, jusque-la seulement un
+ * "BEND ON/OFF" en texte) : la zone ou STEPS dessine habituellement sa grille de 32 cases devient une petite courbe
+ * qui defile, tracee a partir de dpx.bend_hist (dpx_bridge.c, un echantillon par paquet CC116, le plus recent en
+ * index 0). Lecture gauche->droite comme un oscilloscope : le plus ancien echantillon a gauche, le plus recent a
+ * droite, pour que l'oeil suive le bend "arriver" du bord droit. Valeur 64 (centre de la plage 0-127 envoyee par le
+ * script, voir BRIDGE_CC.bendVal) = pas de bend, trace sur la ligne zero du milieu. Purement visuel : ne touche a
+ * aucun MIDI, aucun etat sequenceur, comme le reste de cet ecran. */
+static void draw_dpx_bend(void)
+{
+    const int32_t w = 240, h = 240 - 37, midy = h / 2, amp = h / 2 - 6;
+    uint32_t i, n = dpx.bend_hist_n;
+    cv_begin(w, h, C_BG);
+    cv_rect(0, midy, w, 1, C_INK);                               /* ligne zero : reperage visuel du "pas de bend" */
+    if (n >= 2u) {
+        int32_t step = w / (int32_t)(DPX_BEND_HIST - 1u);
+        if (step < 1)
+            step = 1;
+        for (i = 0; i + 1u < n; i++) {
+            int32_t x0 = (int32_t)i * step, x1 = (int32_t)(i + 1u) * step;
+            int32_t v0 = (int32_t)dpx.bend_hist[n - 1u - i] - 64, v1 = (int32_t)dpx.bend_hist[n - 2u - i] - 64;
+            if (x1 >= w)
+                break;
+            cv_line(x0, midy - v0 * amp / 64, x1, midy - v1 * amp / 64, C_INK);
+        }
+    }
+    {
+        char b[20];
+        int32_t semis = ((int32_t)dpx.bend_val - 64) * 24 / 64;    /* -24..+24, meme plage que bendCurVal cote script */
+        str_cpy(b, dpx.bend_on ? "BEND  " : "BEND OFF", sizeof b);
+        if (dpx.bend_on)
+            fmt_int(b + str_len(b), semis);
+        md_text(4, 4, &MD_F3, 1u, b, C_INK);
+    }
+    cv_blit(0, 37);
+}
 /* the text a cell shows on the current page, or b[0]=0 for nothing (STEPS, or a step that has no value yet) */
 static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
 {
@@ -3035,12 +3071,11 @@ static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
         str_cpy(b, N_NOTE[(uint32_t)nn % 12u], sz);
         fmt_int(b + str_len(b), nn / 12 - 1);
         return;
-    case DPX_PG_GLIDE:                               /* the author's own request (2026-12-15): at a glance, which
-                                                       * steps glide or tie into the next (dpx.steps[i].type) */
-        if (s->type == 2u)
-            str_cpy(b, "GLD", sz);
-        else if (s->type == 3u)
-            str_cpy(b, "TIE", sz);
+    case DPX_PG_GLIDE:                               /* the author's own request (2026-12-15, redrawn 2026-12-26
+                                                       * at his own request: "GLD"/"TIE" read as near-identical
+                                                       * filled squares at a glance) : no text here any more, draw_
+                                                       * dpx_bridge draws a diagonal ramp / a horizontal bar instead
+                                                       * (see its DPX_PG_GLIDE branch below) */
         return;
     default: return;         /* VELO/GATE/CC A/B/C: no text, dpx_cell_bar below draws them as a bar instead */
     }
@@ -3153,6 +3188,10 @@ static void draw_dpx_bridge(void)
         }
         cv_blit(0, 0);
     }
+    if (dpx_bridge_page() == DPX_PG_BEND) {           /* 2026-12-26 : page dediee, voir draw_dpx_bend ci-dessus */
+        draw_dpx_bend();
+        return;
+    }
     for (i = 0; i < DPX_STEPS; i++) {
         uint32_t col = i & 7u, row = i >> 3;
         uint32_t x = col * 30u + 1u, y = 37u + row * 49u + 1u, w = 28u, h = 47u;
@@ -3222,6 +3261,18 @@ static void draw_dpx_bridge(void)
             int32_t ih = (int32_t)h - 2, bh = barv * ih / 127;
             if (bh > 0)
                 cv_rect(1, (int32_t)h - 1 - bh, (int32_t)w - 2, bh, ink);
+        } else if (dpx_bridge_page() == DPX_PG_GLIDE && s->type == 2u) {    /* GLIDE (2026-12-26, l'auteur : un
+                                                                            * mot "GLD" dans une case pleine se lit
+                                                                            * comme n'importe quel autre pas a l'oeil
+                                                                            * ; une rampe diagonale montante se lit
+                                                                            * tout de suite comme "glisse vers le pas
+                                                                            * suivant", sans lire de texte */
+            cv_line(5, (int32_t)h - 7, (int32_t)w - 6, 6, ink);
+            cv_line(5, (int32_t)h - 6, (int32_t)w - 6, 7, ink);     /* 2e trait collé : 1px est trop fin sur ce LCD */
+        } else if (dpx_bridge_page() == DPX_PG_GLIDE && s->type == 3u) {    /* TIE : une barre horizontale au milieu,
+                                                                            * la note se prolonge sans nouvelle
+                                                                            * attaque, plutot qu'un mot a lire */
+            cv_rect(4, (int32_t)h / 2 - 1, (int32_t)w - 8, 2, ink);
         } else if (cell[0]) {
             int32_t tw = md_text_w(&MD_F3, 1u, cell);
             md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);

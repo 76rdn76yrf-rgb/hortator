@@ -164,3 +164,25 @@ Ajouté ce soir pour nourrir ce simulateur avec le MIDI réel de Logic, sans att
   Logic envoie sur le canal 16 lui reviendrait ; la page refuse le même bus.
 - Limite : le script ne renvoie que la root. STYLE, BASSE, DENSITÉ et HOLD partent des valeurs par défaut du script et
   peuvent différer du Roto si celui-ci a bougé entre-temps. À régler plus tard en faisant renvoyer ces valeurs.
+
+## 2026-12-26 : page GLIDE redessinée, nouvelle page BEND
+
+- `ui_draw.c` : sur la page GLIDE, les pas GLIDE/TIE affichaient le mot « GLD » / « TIE » dans une case
+  pleine identique à une case NOTE ordinaire -- illisible d'un coup d'oeil (retour de l'auteur, les trois
+  se confondaient). Remplacé par des glyphes : GLIDE dessine une rampe diagonale montante dans la case
+  (`cv_line`, deux traits collés pour l'épaisseur sur ce LCD), TIE une barre horizontale au milieu ; NOTE
+  reste une case pleine sans glyphe, comme avant. `dpx_cell_text()` ne génère plus de texte pour la page
+  GLIDE (le texte restait prêt mais n'est plus dessiné, voir `draw_dpx_bridge`).
+- Nouvelle page **`DPX_PG_BEND`**, ajoutée en dernière position (après CC C) pour ne décaler aucune page
+  existante : au lieu de la grille de 32 cases, une courbe qui défile (`draw_dpx_bend`), tracée à partir
+  d'un historique glissant de `dpx.bend_val` (`dpx_bridge.c`, `DPX_BEND_HIST` = 60 échantillons, un par
+  paquet CC116 reçu -- le script republie CC116 en continu pendant que BEND tourne, `bendTick`). Le plus
+  ancien échantillon est à gauche, le plus récent à droite (lecture façon oscilloscope). Ligne zéro au
+  milieu = pas de bend. Demande de l'auteur : avoir un retour visuel ludique de ce que fait le BEND,
+  jusque-là seulement un « BEND ON/OFF » textuel en pied d'écran (qui reste, inchangé, sur les autres
+  pages).
+- `tests/dpx_bridge_test.c` mis à jour : deux tests dépendaient du nombre de pages (8 avant, 9
+  maintenant) en dur ; généralisés sur `DPX_PG_COUNT` pour ne plus casser à la prochaine page ajoutée.
+  `tests/sim_dpx_test.c` (écran complet, framebuffer) n'a pas pu être rejoué dans cet environnement
+  (toolchain Linux incompatible avec `tools/build_sim.sh`, voir le reste de ce document) : à relancer par
+  l'auteur sur sa machine avant de considérer ces deux écrans vérifiés en conditions réelles.
