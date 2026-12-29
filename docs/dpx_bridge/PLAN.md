@@ -164,3 +164,11 @@ Ajouté ce soir pour nourrir ce simulateur avec le MIDI réel de Logic, sans att
   Logic envoie sur le canal 16 lui reviendrait ; la page refuse le même bus.
 - Limite : le script ne renvoie que la root. STYLE, BASSE, DENSITÉ et HOLD partent des valeurs par défaut du script et
   peuvent différer du Roto si celui-ci a bougé entre-temps. À régler plus tard en faisant renvoyer ces valeurs.
+
+## 2026-12-30 : page BEND, machine PLAYER, écran allégé (script 20.247)
+
+- `firmware/src/ui_dpx.c` (nouveau) : en-tête, page BEND, choix de ce qui est repeint. `dpx_bridge.c` : CC50 à 63.
+  `dpx_remote.c` : machine PLAYER (canal 16 CC111, 113, 114 ; canal 12 CC47, 54, 55) et commandes du BEND (canal 7).
+- Testé : 4 suites sur ordinateur (contrôle mémoire compris), page du simulateur dans un vrai Chrome alimentée par le flux
+  produit par le script. Rien sur un vrai FM-1 ; `.fwsc` toujours pas compilé.
+- `build/` est suivi par git : ne pas le committer, le lanceur de l'auteur le reconstruit et `git pull` refuserait.

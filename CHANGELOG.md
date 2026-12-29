@@ -5,6 +5,20 @@ released yet are listed under Unreleased.
 
 ## Unreleased
 
+- **DATAPHYSIX BEND page.** SELECT, one click from STEPS. The whole pitch bend phrase stands on the screen as a roller
+  coaster before it plays, one pillar per beat, thick on the bars; a little car with a face rides it at the playing
+  position, what has been ridden is solid. The bend now, in semitones, with the note it gives; the top and the bottom of
+  the phrase; NEXT while another phrase waits. The LFO on the pitch is drawn the same way. KNOB 1..4 are STYLE,
+  AMPLITUDE, LENGTH and SURPRISE, FX a new phrase, SEL AUTO, ENV ON / OFF, LFO RESET BEND (channel 7). Needs DATAPHYSIX
+  20.247, which sends the phrase ahead (CC50..63).
+- **DATAPHYSIX remote: the PLAYER machine.** ARP turns through DM, NW and PLAYER: KNOB 2 the accompaniment's style,
+  KNOB 3 how the sequence follows it, KNOB 4 the lead's style, FX a new chord grid, SEL a new lead, ENV LIVE. The chord
+  being played shows at the top right.
+- **DATAPHYSIX steps.** A loop of 16 steps or less fills the screen, two rows of tall cells; the playing step's foot is
+  dark. Only what changed is painted: before, the whole screen was cleared and drawn again every frame. Opening the screen
+  or changing the channel asks the script for everything.
+- **Simulator.** With `?dpx` in the address, the power switch also opens the DATAPHYSIX screen; a legend says what each
+  control does there.
 - **DATAPHYSIX remote.** With the DATAPHYSIX bridge screen open (GLO + SEQ), the FM-1 is the sequencer's keyboard and
   remote control. The keys send notes on channel 1, which transpose the sequence (C4: no transposition; OCT- / OCT+
   move the keyboard, -2..+2). KNOB 1..4 are ROOT, STYLE, BASS and DENSITY. FX is GEN, SEL GEN BASS, ENV HOLD, LFO

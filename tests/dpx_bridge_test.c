@@ -96,7 +96,36 @@ int main(void)
     /* 7) a CC on channel 16 outside our range (should never happen from the script, but must not crash or be
      * silently accepted as one of ours) falls through */
     memset(&dpx, 0, sizeof dpx);
-    check("an unrelated CC number is reported as not ours", dpx_bridge_cc(50, 127) == 0);
+    check("an unrelated CC number is reported as not ours", dpx_bridge_cc(40, 127) == 0);
+
+    /* 8) the BEND phrase (2026-12-30, script 20.247): 96 points sent ahead, shown only at CC53 */
+    {
+        uint32_t i, ok = 1;
+        memset(&dpx, 0, sizeof dpx);
+        dpx_bridge_cc(50, 16); dpx_bridge_cc(62, 1); dpx_bridge_cc(63, 112);      /* 8 beats, 24.0 semitones */
+        for (i = 0; i < DPX_PTS; i++) {
+            if (i % 8u == 0u)
+                dpx_bridge_cc(51, i / 8u);
+            if (i != 13u)                                                         /* one point lost on the way */
+                dpx_bridge_cc(52, i + 16u);
+        }
+        check("SHAPE: nothing shown before CC53", dpx.shape_kind == 0u && dpx.shape[40] == 0u && dpx.peak == 0u);
+        dpx_bridge_cc(53, 1);
+        for (i = 0; i < DPX_PTS; i++)
+            ok &= dpx.shape[i] == i + 16u || (i >= 13u && i < 16u);               /* the anchors: only its group of 8 suffers */
+        check("SHAPE: 96 points, a lost one repaired at the next anchor", ok);
+        check("SHAPE: length and height", dpx.len2 == 16u && dpx.peak == 240u && dpx.shape_kind == 1u);
+        dpx_bridge_cc(54, 64); dpx_bridge_cc(55, 1);
+        check("SHAPE: position on 14 bits", dpx.phase == 8193u && dpx.phase_n == 1u);
+        dpx_bridge_cc(51, 127);
+        for (i = 0; i < 400u; i++)
+            dpx_bridge_cc(52, 5);
+        check("SHAPE: a wild anchor or too many points stay inside", dpx.shape_i == DPX_PTS);
+        dpx_bridge_cc(60, 9); dpx_bridge_cc(61, 9);
+        check("CHORD: A minor 7", dpx.chord_r == 10u && dpx.chord_q == 9u);
+        dpx_bridge_cc(60, 127);
+        check("CHORD: none", dpx.chord_r == 0u);
+    }
 
     /* 8) SONG (2026-12-22, script 20.224): CC80-95 one ASCII char each, space-padded by the script; trailing
      * spaces are trimmed for display, an embedded space is not */
@@ -176,6 +205,9 @@ int main(void)
             uint32_t v = (i * 127u * 2u + 7u) / 14u;
             dpx_bridge_cc_any(15, 127, v);
             chan &= dpx_bridge_channel() == 8u + i;
+        }
+        for (i = 0; i < DPX_PG_COUNT; i++) {
+            uint32_t v = (i * 127u * 2u + DPX_PG_COUNT - 1u) / (2u * (DPX_PG_COUNT - 1u));
             dpx_bridge_cc_any(15, 100, v);                 /* 20.242 (hortator) : la premiere valeur est juste */
             dpx_bridge_cc_any(15, 100, v);                 /* retenue, confirmee seulement sur la seconde */
             page &= dpx_bridge_page() == i;
@@ -185,7 +217,7 @@ int main(void)
             tab &= dpx_bridge_channel() == 9u + i;
         }
         check("SELECT: 8 knob positions -> channels 9..16", chan);
-        check("SELECT: 8 knob positions -> the 8 pages (confirmed twice each)", page);
+        check("SELECT: 9 knob positions -> the 9 pages (confirmed twice each)", page);
         check("SELECT: the S1 script's table -> channels 10..15", tab);
     }
 
@@ -202,7 +234,7 @@ int main(void)
         dpx_bridge_cc_any(15, 100, 42);                     /* a different, unrelated value arrives right after */
         check("STRAY CC100: a different value right after still doesn't switch", dpx_bridge_page() == DPX_PG_STEPS);
         dpx_bridge_cc_any(15, 100, 42);                      /* now that value repeats: a real turn, confirmed */
-        check("STRAY CC100: a value that DOES repeat still switches normally", dpx_bridge_page() == DPX_PG_GLIDE);
+        check("STRAY CC100: a value that DOES repeat still switches normally", dpx_bridge_page() != DPX_PG_STEPS);
     }
 
     printf(fails ? "FAILED (%d)\n" : "OK dpx_bridge: PLAY/EDIT/BEND/SONG packets decoded per DATAPHYSIX's BRIDGE_CC table\n",

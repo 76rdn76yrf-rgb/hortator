@@ -239,8 +239,8 @@ static void ui_leds(void)
         for (k = 0; k < FM1_NCOL; k++)
             nl[k] = 0;
         led_put(nl, panel.btn[B_PLAY], song.playing && ((song.tick / 64u) & 1u) == 0u);
-        led_put(nl, panel.btn[B_ENV], rc.hold);
-        led_put(nl, panel.btn[B_ARP], rc.mach == RC_NW);
+        led_put(nl, panel.btn[B_ENV], rc_bend_page() ? dpx.bend_on : rc.mach == RC_PL ? rc.live : rc.hold);
+        led_put(nl, panel.btn[B_ARP], rc.mach == RC_NW || (rc.mach == RC_PL && ((fm1_ms / 200u) & 1u)));
         led_put(nl, panel.btn[B_OCTDN], rc.oct < 0);
         led_put(nl, panel.btn[B_OCTUP], rc.oct > 0);
         for (k = 0; k < 27u; k++)
@@ -1362,8 +1362,10 @@ static void ui_input(void)
             rc_octave(1);
         if ((s = panel_enc(EN_SELECT)) != 0)
             dpx_bridge_cycle_page(s);
-        if ((s = panel_enc(EN_PRESET)) != 0)
+        if ((s = panel_enc(EN_PRESET)) != 0) {
             dpx_bridge_cycle_channel(s);
+            rc_push(RC_CC_SYNC);                    /* another sequence: ask it for everything (2026-12-30) */
+        }
         for (b = 0; b < 4u; b++)
             if ((s = panel_enc(EN_K1 + b)) != 0)
                 rc_knob(b, s);

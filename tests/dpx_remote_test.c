@@ -47,7 +47,8 @@ int main(void)
     tap(B_HOME); run_ms(60);
 
     sim_key(3, 1); run_ms(40);                              /* held while the screen opens: the FM-1's own */
-    chord();
+    chord(); take();
+    check("opened: it asks the script for everything (CC119)", mn == 2u && got(0, 0xBB, 119, 127) && got(1, 0xBB, 119, 0));
     check("the screen is open; HOLD on, as the script starts", ui.dpx_bridge && rc.on && rc.hold);
     sim_key(3, 0); run_ms(40); take();
     check("a key down before it opened sends no note-off", mn == 0u);
@@ -103,6 +104,23 @@ int main(void)
     sim_enc(EN_K2, 8); run_ms(30); sim_enc(EN_K3, 1); run_ms(30); sim_enc(EN_K4, 1); run_ms(30); take();
     check("STYLE, BASS, DENSITY NW (CC33, 34, 35), apart from DM's",
           got(0, 0xBB, 33, 68) && got(1, 0xBB, 34, 18) && got(2, 0xBB, 35, 68) && rc.style[0] == 15u);
+
+    tap(B_ARP); take();                                     /* 2026-12-30: the PLAYER (script 20.247), channel 16 */
+    check("ARP: the PLAYER machine, nothing sent", rc.mach == RC_PL && mn == 0u);
+    sim_enc(EN_K2, 1); run_ms(30); sim_enc(EN_K3, -1); run_ms(30); sim_enc(EN_K4, 4); run_ms(30); take();
+    check("PLAYER, SUIVI (channel 16 CC113, 114), JOUEUR (channel 12 CC47)", mn == 3u && got(0, 0xBF, 113, 8) && got(1, 0xBF, 114, 64) && got(2, 0xBB, 47, 102));
+    take(); tap(B_FX); take(); check("FX: NOUV GRILLE (channel 16 CC111)", mn == 2u && got(0, 0xBF, 111, 127) && got(1, 0xBF, 111, 0));
+    push_test("SCL: GEN JOUEUR (CC54)", B_SCL, 54);
+    tap(B_ENV); take(); check("ENV: LIVE on (CC55 127)", mn == 1u && got(0, 0xBB, 55, 127));
+    sim_enc(EN_SELECT, 1); run_ms(40); take();              /* the BEND page: channel 7 */
+    sim_enc(EN_K1, 1); run_ms(30); sim_enc(EN_K2, -1); run_ms(30); sim_enc(EN_K3, 2); run_ms(30); sim_enc(EN_K4, 1); run_ms(30); take();
+    check("BEND page: STYLE, AMPLITUDE, LENGTH, SURPRISE (channel 7 CC1, 7, 8, 6)", mn == 4u && got(0, 0xB6, 1, 9) && got(1, 0xB6, 7, 123) && got(2, 0xB6, 8, 64) && got(3, 0xB6, 6, 42));
+    tap(B_FX); take(); check("FX: a new phrase (channel 7 CC2)", mn == 2u && got(0, 0xB6, 2, 127) && got(1, 0xB6, 2, 0));
+    tap(B_ENV); take(); check("ENV: BEND on (channel 7 CC3)", mn == 1u && got(0, 0xB6, 3, 127));
+    tap(B_SCL); take(); check("SCL: AUTO 1 (channel 7 CC4)", mn == 1u && got(0, 0xB6, 4, 32));
+    tap(B_LFO); take(); check("LFO: RESET BEND (channel 7 CC18)", mn == 2u && got(0, 0xB6, 18, 127) && !dpx.bend_on);
+    sim_enc(EN_SELECT, -1); run_ms(40); tap(B_LFO);
+    check("RESET stops the PLAYER and LIVE", rc.style[RC_PL] == 0u && !rc.live); take();
 
     {   /* a long hold of a button that has a job of its own elsewhere: no layer, no map, no menu under the screen */
         static const uint8_t hb[] = {B_FX, B_SAVE, B_ENV, B_EDIT, B_REC, B_HOME, B_SCL, B_OCTUP};

@@ -317,6 +317,14 @@ async function powerSwitch() {                     // the first flip starts the 
   if (poweredOff) { releaseAll(); await ctx.suspend(); }
   else await ctx.resume();
 }
+// ?dpx in the address (2026-12-30): the page goes straight to the FM-1, and the power switch also opens the DATAPHYSIX screen
+// (GLO + SEQ held for it), so one click is enough to play with Logic
+const DPX = new URLSearchParams(location.search).has('dpx');
+function openDpx() {
+  const hold = ['GLO', 'SEQ'].map(l => `btn:${BTN.findIndex(b => b.label === l)}`);
+  setTimeout(() => hold.forEach(c => press(c, 'dpx')), 600);
+  setTimeout(() => hold.forEach(c => release(c, 'dpx')), 1150);
+}
 async function powerOn() {
   const btn = els.power, pnote = document.getElementById('power-note');
   btn.disabled = true;
@@ -349,6 +357,7 @@ async function powerOn() {
     });
     pnote.hidden = true;
     btn.disabled = false;
+    if (DPX) openDpx();
   } catch (err) {
     btn.disabled = false;
     setSwitch(false);
@@ -510,6 +519,7 @@ still.addEventListener?.('change', queueHero);
 showMaster();
 bindControls();
 bindPage();
+if (DPX) requestAnimationFrame(() => document.getElementById('play')?.scrollIntoView());
 window.addEventListener('resize', relayout);
 document.fonts?.ready.then(relayout);
 requestAnimationFrame(paint);
