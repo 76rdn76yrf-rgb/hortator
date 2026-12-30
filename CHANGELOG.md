@@ -5,6 +5,16 @@ released yet are listed under Unreleased.
 
 ## Unreleased
 
+- **The FM-1 starts on the DATAPHYSIX screen.** GLO + SEQ held goes to the drum machine, and back. It asks the script for its
+  state every 2 s until something answers (10 times for each time the cable is plugged in) and says ATTENTE LOGIC
+  meanwhile. Safe start (SEQ held at power-on) is unchanged. `DPX_BOOT=0` builds the firmware that starts on TRACKS.
+- **DATAPHYSIX: the four knobs' names and values under every page**, not only BEND's: ROOT, STYLE, BASSE, DENSITE, or ROOT,
+  PLAYER, SUIVI, JOUEUR. They are the script's own values, whoever turned them (the Roto, a project): CC64..76, sent by
+  DATAPHYSIX 20.249. A knob being turned is not pulled back by a late answer.
+- **DATAPHYSIX: the step playing runs over the 16 white keys**, at the place it has on the screen; stopped, C4 is lit as before.
+  The keys still transpose. PLAY's LED is lit while the sequence runs in Logic.
+- **DATAPHYSIX: PLAY starts nothing on that screen** (it started the FM-1's own drums under it). It still stops them.
+- **`tools/mac/`: the firmware built by a double-click on a Mac** (Docker), with the installer page beside it.
 - **DATAPHYSIX BEND page.** SELECT, one click from STEPS. The whole pitch bend phrase stands on the screen as a roller
   coaster before it plays, one pillar per beat, thick on the bars; a little car with a face rides it at the playing
   position, what has been ridden is solid. The bend now, in semitones, with the note it gives; the top and the bottom of

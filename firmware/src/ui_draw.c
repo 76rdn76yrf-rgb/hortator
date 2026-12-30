@@ -3104,14 +3104,14 @@ static void dpx_bridge_footer_text(char *foot, uint32_t footsz)
         str_cpy(foot, suffix, footsz);
     }
 }
-/* 2026-12-30: a loop of 16 steps or less gets the whole screen, two rows of tall cells from its first step (the ARP 1601's
+/* 2026-12-30: a loop of 16 steps or less gets the whole graph (rows 34..205, the knobs' names below), two rows of tall cells from its first step (the ARP 1601's
  * two rows); a longer one the 32 steps in four rows, as before */
 static uint32_t dpx_rows(void) { return dpx.loop_len && dpx.loop_len <= 16u ? 2u : 4u; }
 static void dpx_draw_cell(uint32_t pos, uint32_t i, uint32_t cur)  /* step i at place pos; painted when it changed (ui_dpx.c) */
 {
     cv_oy = 0;
     uint32_t col = pos & 7u, row = pos >> 3, tall = dpx_rows() == 2u;
-    uint32_t h = tall ? 96u : 47u, x = col * 30u + 1u, y = 38u + row * (h + 2u), w = 28u;
+    uint32_t h = tall ? 82u : 40u, x = col * 30u + 1u, y = 37u + row * (h + 2u), w = 28u;
     const dpx_step_t *s = &dpx.steps[i];
     uint32_t combo = dpx_bridge_page() == DPX_PG_STEPS;          /* 2026-12-22 : la vue STEPS montre desormais
                                                                   * vitesse + gate + nom de note ensemble, au lieu

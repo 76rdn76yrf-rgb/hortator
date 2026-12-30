@@ -21,8 +21,12 @@
  *
  * Contexts: the audio ISR (keyboard_block, seq.c) sends the notes and empties the CC queue, so everything here goes
  * out from the one context the USB out ring's keys already use; the UI (main loop) only writes the queue and the state
- * the screen shows. The FM-1 cannot read the script's knobs back (only the root, CC101): it starts from the script's
- * defaults, and a knob also turned on the Roto differs until it is turned here. */
+ * the screen shows. 2026-12-30 (script 20.249, CC64..76): the script says where these settings really stand, whoever
+ * turned them (the Roto, a project), and the FM-1 takes that over (rc_take). An older script says only the root (CC101).
+ *
+ * 2026-12-30: this screen is the FM-1's power-on screen (DPX_BOOT, ui.c drum_boot_init; GLO + SEQ goes to the drum machine
+ * and back). It asks the script for its state until something answers (rc_tick). The white keys run with the steps
+ * (ui_dpx.c rc_leds), and PLAY starts nothing here: the sequence plays in Logic (ui_input.c). */
 #define RC_Q 32u                                    /* a power of two */
 enum { RC_DM, RC_NW, RC_PL, RC_NMACH };
 static const char *const RC_MACH[RC_NMACH] = {"DM", "NW", "PLAYER"};
@@ -73,6 +77,10 @@ static struct {
     uint8_t follow, lead, live;                     /* PLAYER */
     uint8_t bstyle, bamp, blen, bsurp, bauto;       /* BEND page */
     uint8_t ready;
+    uint32_t tloc, mach_n;                          /* the last thing sent (fm1_ms | 1) / the settings taken over */
+    uint32_t t_sync, tries;                         /* CC119 again while nothing has answered */
+    uint32_t run_n, run_t, run_gap;                 /* rc_running */
+    uint8_t run, host;
     char title[16], val[16];
     uint32_t t0;                                    /* fm1_ms | 1 of the last thing shown, 0 none */
 } rc;
@@ -136,6 +144,8 @@ static void rc_ccx(uint32_t cc, uint32_t v, uint32_t chbits)
         rc.drops++;
         return;
     }
+    if (cc != RC_CC_SYNC)
+        rc.tloc = fm1_ms | 1u;
     rc.q[w % RC_Q] = (uint16_t)((cc & 0x7Fu) << 8 | (v & 0x7Fu) | chbits);
     RING_PUBLISH();
     rc.w = w + 1u;
@@ -167,6 +177,14 @@ static void rc_show_m(const char *what, const char *val)   /* "STYLE DM" */
     str_cpy(t + str_len(t), RC_MACH[rc.mach], sizeof t - str_len(t));
     rc_show(t, val);
 }
+static int rc_host(void)                            /* a computer has opened our USB port */
+{
+#ifdef SIM_HOST
+    return 1;
+#else
+    return *(volatile uint8_t *)&usb.config != 0u;
+#endif
+}
 static void rc_open(int on)                         /* the bridge screen opened / closed */
 {
     if (!rc.ready) {
@@ -179,8 +197,65 @@ static void rc_open(int on)                         /* the bridge screen opened 
     }
     rc.t0 = 0;
     rc.on = on ? 1u : 0u;
+    rc.tries = 0;
+    rc.t_sync = fm1_ms;
+    rc.host = (uint8_t)rc_host();
     if (on)
         rc_push(RC_CC_SYNC);
+}
+#define RC_SYNC_MS 2000u
+#define RC_TRIES 10u
+#define RC_ECHO_MS 700u
+/* every UI frame while the screen is open. At power-on the computer has not opened the port yet, or the script is not
+ * loaded: the question is asked again every 2 s until something answers, 10 times for each time the cable is plugged
+ * in (no endless CCs to a Logic without the script; the script tells everything by itself when it loads) */
+static void rc_tick(void)
+{
+    int h = rc_host();
+    if (h && !rc.host) {
+        rc.tries = 0;
+        rc.t_sync = fm1_ms - RC_SYNC_MS + 300u;
+        dpx_heard = 0;
+    }
+    rc.host = (uint8_t)h;
+    if (h && !dpx_heard && rc.tries < RC_TRIES && fm1_ms - rc.t_sync >= RC_SYNC_MS) {
+        rc.t_sync = fm1_ms;
+        rc.tries++;
+        rc_push(RC_CC_SYNC);
+    }
+    /* the script's own positions, once the hand has left the knobs (its answers to a turn come a moment late: taken at
+     * once they would pull the knob back) */
+    if (dpx.mach_n != rc.mach_n && (!rc.tloc || fm1_ms - rc.tloc >= RC_ECHO_MS)) {
+        uint32_t ok = dpx.mach_ok, i;
+        static const uint8_t TOP[DPX_NMACH] = {15, 7, 127, 15, 7, 127, 15, 2, 5, 1, 1, 127, 4};
+        uint8_t *const to[DPX_NMACH] = {&rc.style[RC_DM], &rc.bass[RC_DM], &rc.dens[RC_DM], &rc.style[RC_NW], &rc.bass[RC_NW],
+                                        &rc.dens[RC_NW], &rc.style[RC_PL], &rc.follow, &rc.lead, &rc.hold, &rc.live, &rc.bsurp,
+                                        &rc.bauto};
+        rc.mach_n = dpx.mach_n;
+        rc.tloc = 0;
+        for (i = 0; i < DPX_NMACH; i++)
+            if ((ok >> i) & 1u)
+                *to[i] = dpx.mach[i] > TOP[i] ? TOP[i] : dpx.mach[i];
+    }
+}
+/* the sequence is running in Logic: its steps keep coming (CC108, one per step of the grid, silent ones too). Off once the
+ * next one is well overdue */
+static int rc_running(void)
+{
+    uint32_t dt = fm1_ms - rc.run_t;
+    if (dpx.rx_count != rc.run_n) {
+        rc.run_n = dpx.rx_count;
+        rc.run_gap = dt < 5000u ? dt : 1000u;
+        rc.run_t = fm1_ms;
+        rc.run = rc.run_n != 0u;
+    } else if (rc.run && dt > rc.run_gap * 2u + 250u) {
+        rc.run = 0;
+    }
+    return rc.run;
+}
+static uint32_t rc_root(void)                       /* 0..15, the script's own when it moved since (Roto, a song) */
+{
+    return dpx.root_ok && dpx.root_pc != rc.root % 12u ? dpx.root_pc : rc.root;
 }
 static uint8_t rc_move(uint32_t v, int32_t d, int32_t top)
 {
@@ -243,9 +318,7 @@ static void rc_knob(uint32_t k, int32_t d)          /* k 0..3 = KNOB 1..4; d det
         return;
     }
     if (k == 0u) {
-        if (dpx.root_ok && dpx.root_pc != rc.root % 12u)
-            rc.root = dpx.root_pc;                  /* the script's own root moved since (Roto, a song): from there */
-        rc.root = rc_move(rc.root, d, 15);
+        rc.root = rc_move(rc_root(), d, 15);
         rc_cc(RC_CC_ROOT, rc_step(rc.root, 16));
         rc_show("ROOT", RC_ROOT[rc.root]);
     } else if (k == 1u) {
@@ -340,9 +413,4 @@ static void rc_machine(void)
     static const char *const NM[RC_NMACH] = {"DEPECHE", "NEW WAVE", "PLAYER"};
     rc.mach = (uint8_t)((rc.mach + 1u) % RC_NMACH);
     rc_show("MACHINE", NM[rc.mach]);
-}
-static uint32_t rc_leds(uint32_t held)              /* the keys to light: those held, and C4 (no transposition) */
-{
-    int32_t c4 = 60 - RC_KEY0 - 12 * rc.oct;
-    return c4 >= 0 && c4 < 27 ? held ^ (1u << c4) : held;
 }

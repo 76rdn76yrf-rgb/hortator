@@ -46,6 +46,9 @@ typedef struct {
     uint8_t gate;
 } dpx_step_t;
 
+/* CC64 + n: a position (0..) for the lists and switches, 0..127 for the three densities and SURPRISE */
+enum { DM_M_STYLE, DM_M_BASS, DM_M_DENS, NW_M_STYLE, NW_M_BASS, NW_M_DENS, PL_M_PLAYER, PL_M_FOLLOW, PL_M_LEAD, DPX_M_HOLD,
+       DPX_M_LIVE, BD_M_SURP, BD_M_AUTO, DPX_NMACH };
 typedef struct {
     dpx_step_t steps[DPX_STEPS];
     uint8_t cur_step;          /* last CC108: the playing cursor, advances even on a silent/disabled step */
@@ -71,10 +74,14 @@ typedef struct {
     uint8_t loop_len;           /* last CC99, loop length in steps (1-32); 0 = not received yet (older script) */
     uint8_t root_pc;            /* last CC101, current root note 0-11 (C..B); root_ok says whether it has arrived */
     uint8_t root_ok;
-    uint32_t rx_count;         /* diagnostics: packets accepted on channel 16 since boot */
+    uint32_t rx_count;         /* the steps received (CC108): the UI times them (dpx_remote.c rc_running) */
+    uint8_t mach[DPX_NMACH];   /* 2026-12-30 (script 20.249): CC64..76, where the remote's settings really stand (enum below) */
+    uint16_t mach_ok;          /* bit n: CC64 + n has arrived */
+    uint32_t mach_n;           /* counts them: the UI takes them over (dpx_remote.c rc_take) */
 } dpx_bridge_t;
 
 static dpx_bridge_t dpx;
+static uint32_t dpx_heard;     /* bridge CCs taken since power-on, any channel watched: 0 = Logic has not answered yet */
 
 /* the channel this bridge listens to, 0-indexed (8..15 = MIDI channels 9..16): several DATAPHYSIX instances can run
  * in Logic at once, each on its own dedicated bridge channel over the same wire (2026-12-15, at the author's
@@ -109,6 +116,7 @@ static void dpx_bridge_clear(void)                 /* wipe the displayed step/be
                                                      * part of dpx, so it survives this untouched */
 {
     dpx = (dpx_bridge_t){0};
+    dpx_heard = 0;
 }
 
 static void dpx_bridge_set_channel(uint32_t idx)   /* idx 0..7 -> channel 9..16, absolute (not relative like
@@ -257,7 +265,14 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     case 124: dpx.steps[dpx.cur_step].gate = (uint8_t)v; return 1;
     case 125: dpx.steps[dpx.edit_step].gate = (uint8_t)v; return 1;
     case 126: dpx.steps[dpx.edit_step].type = dpx_decode_type(v); return 1;
-    default: return 0;      /* channel 16 but not a DATAPHYSIX CC: let it fall through as before */
+    default:
+        if (cc >= 64u && cc < 64u + DPX_NMACH) {
+            dpx.mach[cc - 64u] = (uint8_t)v;
+            dpx.mach_ok |= (uint16_t)(1u << (cc - 64u));
+            dpx.mach_n++;
+            return 1;
+        }
+        return 0;           /* channel 16 but not a DATAPHYSIX CC: let it fall through as before */
     }
 }
 
@@ -296,5 +311,8 @@ static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
             return 1;
         }
     }
-    return ch == dpx_bridge_channel() ? dpx_bridge_cc(cc, v) : 0;
+    if (ch != dpx_bridge_channel() || !dpx_bridge_cc(cc, v))
+        return 0;
+    dpx_heard++;
+    return 1;
 }

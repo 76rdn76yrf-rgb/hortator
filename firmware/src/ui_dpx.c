@@ -186,30 +186,89 @@ static void dpx_bend_graph(uint32_t ph, int32_t vnow, int32_t speed, uint32_t li
         cv_blit(0, BG_Y + strip * (BG_H / 2));
     }
 }
-static uint32_t dpx_bend_style_i(void) { return ((uint32_t)dpx.bend_style * (RC_NBEND - 1u) + 63u) / 127u; }
-static void dpx_bend_footer(void)                   /* the four knobs, as they stand */
+static uint32_t dpx_mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+/* a value under its name, in the knob's 58 px: twice the size when it fits ("C", "50%"), on one line, or on two when it is
+ * long, cut to fit */
+static void dpx_knob_value(int32_t x, const char *v)
 {
-    static const char *const L[4] = {"STYLE", "AMPL", "LONG", "SURPR"};
-    uint32_t k;
-    char b[10];
+    char a[16], b[16];
+    uint32_t i, sp = 0;
+    int32_t n;
+    if (md_text_w(&MD_F3, 2u, v) <= 58) {
+        md_text(x + 30 - md_text_w(&MD_F3, 2u, v) / 2, 17, &MD_F3, 2u, v, C_INK);
+        return;
+    }
+    b[0] = 0;
+    if (md_text_w(&MD_F3, 1u, v) > 58)
+        for (i = 1; v[i]; i++)
+            if (v[i] == ' ')
+                sp = i;
+    str_cpy(a, v, sp ? (sp + 1u < sizeof a ? sp + 1u : sizeof a) : sizeof a);
+    if (sp)
+        str_cpy(b, v + sp + 1u, sizeof b);
+    for (n = (int32_t)str_len(a); n > 0 && md_text_w(&MD_F3, 1u, a) > 58;)
+        a[--n] = 0;
+    for (n = (int32_t)str_len(b); n > 0 && md_text_w(&MD_F3, 1u, b) > 58;)
+        b[--n] = 0;
+    md_text(x + 30 - md_text_w(&MD_F3, 1u, a) / 2, b[0] ? 16 : 20, &MD_F3, 1u, a, C_INK);
+    if (b[0])
+        md_text(x + 30 - md_text_w(&MD_F3, 1u, b) / 2, 25, &MD_F3, 1u, b, C_INK);
+}
+static uint32_t dpx_bend_style_i(void) { return ((uint32_t)dpx.bend_style * (RC_NBEND - 1u) + 63u) / 127u; }
+/* the four knobs under every page, as they stand (2026-12-30: only the BEND page had them): a name on a dark bar, the
+ * value below */
+static void dpx_footer(int bend)
+{
+    static const char *const LB[4] = {"STYLE", "AMPL", "LONG", "SURPR"};
+    static const char *const LP[4] = {"ROOT", "PLAYER", "SUIVI", "JOUEUR"};
+    uint32_t k, m = rc.mach;
+    char b[16], t[10];
     cv_begin(240, 34, C_BG);
     cv_oy = 0;
     for (k = 0; k < 4u; k++) {
-        int32_t x = (int32_t)k * 60;
-        const char *t = b;
-        cv_rect(x + 1, 3, 58, 11, C_INK);
-        md_text(x + 30 - md_text_w(&MD_F3, 1u, L[k]) / 2, 5, &MD_F3, 1u, L[k], C_BG);
-        if (k == 0u)
-            t = RC_BEND[dpx_bend_style_i()];
-        else if (k == 2u)
-            t = RC_BLEN[dpx.lensel < 5u ? dpx.lensel : 0u];
-        else {
-            fmt_int(b, (int32_t)(((k == 1u ? (uint32_t)dpx.amp : (uint32_t)rc.bsurp) * 100u + 63u) / 127u));
-            str_cpy(b + str_len(b), "%", 2);
+        int32_t x = (int32_t)k * 60, pct = -1;
+        const char *l = bend ? LB[k] : LP[k], *v = "";
+        if (bend) {
+            if (k == 0u)
+                v = RC_BEND[dpx_bend_style_i()];
+            else if (k == 2u)
+                v = RC_BLEN[dpx.lensel < 5u ? dpx.lensel : 0u];
+            else
+                pct = k == 1u ? (int32_t)dpx.amp : (int32_t)rc.bsurp;
+        } else if (k == 0u) {
+            v = RC_ROOT[rc_root()];
+        } else if (m == RC_PL) {
+            v = k == 1u ? RC_FAM[m][rc.style[m]] : k == 2u ? RC_FOLLOW[rc.follow] : RC_LEAD[rc.lead];
+        } else if (k == 1u) {                       /* "STYLE DM" / "STYLE NW": which machine it is */
+            str_cpy(t, "STYLE ", sizeof t);
+            str_cpy(t + 6, RC_MACH[m], sizeof t - 6u);
+            l = t;
+            v = RC_FAM[m][rc.style[m]];
+        } else if (k == 2u) {
+            l = "BASSE";
+            v = RC_BASS[m][rc.bass[m]];
+        } else {
+            l = "DENSITE";
+            pct = rc.dens[m];
         }
-        md_text(x + 30 - md_text_w(&MD_F3, 1u, t) / 2, 20, &MD_F3, 1u, t, C_INK);
+        if (pct >= 0) {
+            fmt_int(b, (int32_t)(((uint32_t)pct * 100u + 63u) / 127u));
+            str_cpy(b + str_len(b), "%", 2);
+            v = b;
+        }
+        cv_rect(x + 1, 3, 58, 11, C_INK);
+        md_text(x + 30 - md_text_w(&MD_F3, 1u, l) / 2, 5, &MD_F3, 1u, l, C_BG);
+        dpx_knob_value(x, v);
     }
     cv_blit(0, 206);
+}
+static uint32_t dpx_footer_sig(int bend)
+{
+    uint32_t m = rc.mach;
+    if (bend)
+        return dpx_mix(dpx.bend_style | (uint32_t)dpx.amp << 8 | (uint32_t)dpx.lensel << 16, rc.bsurp);
+    return dpx_mix(1u << 31 | m << 24 | rc_root() << 16 | (uint32_t)rc.style[m] << 8 | rc.follow,
+                   m == RC_PL ? rc.lead : rc.bass[m] | (uint32_t)rc.dens[m] << 8);
 }
 static void dpx_chord_text(char *b, uint32_t sz)    /* the PLAYER's chord, "AMIN7" (CC60/61); empty when no player plays */
 {
@@ -237,7 +296,7 @@ static void dpx_header(int bend)
     dpx_chord_text(ch, sizeof ch);
     room = 232 - (ch[0] ? md_text_w(&MD_F3, 2u, ch) + 14 : 0);
     str_cpy(nm, bend ? (dpx.shape_kind == 2u && !dpx.bend_on ? "LFO PITCH" : RC_BEND[dpx_bend_style_i()])
-                     : dpx.name[0] ? dpx.name : DPX_PG_NAME[dpx_bridge_page()], sizeof nm);
+                     : !dpx_heard ? "ATTENTE LOGIC" : dpx.name[0] ? dpx.name : DPX_PG_NAME[dpx_bridge_page()], sizeof nm);
     nlen = (int32_t)str_len(nm);
     while (nlen > 0 && md_text_w(&MD_F3, 2, nm) > room)
         nm[--nlen] = 0;
@@ -256,17 +315,18 @@ static void dpx_header(int bend)
     str_cpy(line2 + str_len(line2), " BPM  ", sizeof line2 - str_len(line2));
     str_cpy(line2 + str_len(line2), dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof line2 - str_len(line2));
     fmt_int(line2 + str_len(line2), (int32_t)dpx_bridge_channel() + 1);
+    if (!dpx_heard)                                 /* nothing from Logic yet: how to get the drum machine meanwhile */
+        str_cpy(line2, "GLO+SEQ : BOITE A RYTHMES", sizeof line2);
     md_text(4, 21, &MD_F3, 1u, line2, C_BG);
-    if (dpx.name[0] || bend || ch[0])
+    if (dpx_heard && (dpx.name[0] || bend || ch[0]))
         md_text(236 - md_text_w(&MD_F3, 1u, DPX_PG_NAME[dpx_bridge_page()]), 21, &MD_F3, 1u, DPX_PG_NAME[dpx_bridge_page()], C_BG);
     cv_blit(0, 0);
 }
-static uint32_t dpx_mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 static uint32_t dpx_header_sig(void)
 {
     uint32_t h = str_hash(7u, dpx.name), sh = (uint32_t)rc_showing();
     h = dpx_mix(h, dpx.bpm | (uint32_t)dpx.root_pc << 14 | (uint32_t)dpx.root_ok << 18 | (uint32_t)dpx.bend_on << 19 | sh << 20);
-    h = dpx_mix(h, dpx_bridge_channel() | dpx_bridge_page() << 8 | (uint32_t)dpx.shape_kind << 16);
+    h = dpx_mix(h, dpx_bridge_channel() | dpx_bridge_page() << 8 | (uint32_t)dpx.shape_kind << 16 | (uint32_t)(dpx_heard != 0u) << 24);
     h = dpx_mix(h, dpx.chord_r | (uint32_t)dpx.chord_q << 8 | (uint32_t)dpx.bend_style << 16);
     if (sh)
         h = str_hash(str_hash(h, rc.title), rc.val);
@@ -289,6 +349,11 @@ static void draw_dpx_bridge(void)
         hsig = sig;
         dpx_header(p == DPX_PG_BEND);
     }
+    sig = dpx_footer_sig(p == DPX_PG_BEND);
+    if (all || sig != fsig) {
+        fsig = sig;
+        dpx_footer(p == DPX_PG_BEND);
+    }
     if (p == DPX_PG_BEND) {
         uint32_t live = dpx.mode & 7u, ph = 0;
         int32_t v = 0, speed;
@@ -296,11 +361,6 @@ static void draw_dpx_bridge(void)
             live = 3u;
         if (live && live != 3u && !dpx.shape_kind)  /* its shape has not come yet */
             live = 3u;
-        sig = dpx_mix(dpx.bend_style | (uint32_t)dpx.amp << 8 | (uint32_t)dpx.lensel << 16, rc.bsurp);
-        if (all || sig != fsig) {
-            fsig = sig;
-            dpx_bend_footer();
-        }
         if (!all && fm1_ms - t_graph < 1000u / DPX_FPS)
             return;
         t_graph = fm1_ms;
@@ -317,7 +377,7 @@ static void draw_dpx_bridge(void)
     }
     sig = dpx.loop_len | (uint32_t)dpx.loop_start << 8;
     if (!all && sig != loopsig) {
-        lcd_fill(0, 34, 240, 206, C_BG);
+        lcd_fill(0, 34, 240, 172, C_BG);
         all = 1;
     }
     loopsig = sig;
@@ -326,7 +386,7 @@ static void draw_dpx_bridge(void)
         uint32_t st = tall ? (dpx.loop_start + i) % DPX_STEPS : i, cur = st == dpx.cur_step;
         const dpx_step_t *s = &dpx.steps[st];
         if (all && !tall && dpx.loop_len && (i + DPX_STEPS - dpx.loop_start) % DPX_STEPS < dpx.loop_len)
-            lcd_fill((i & 7u) * 30u + 1u, 85u + (i >> 3) * 49u, 28u, 2u, C_INK);  /* 2026-12-25 (script 20.228, CC98/99): a bar under
+            lcd_fill((i & 7u) * 30u + 1u, 77u + (i >> 3) * 42u, 28u, 2u, C_INK);  /* 2026-12-25 (script 20.228, CC98/99): a bar under
                                                                                   * the steps inside the loop */
         sig = dpx_mix(s->type | (uint32_t)s->pitch << 2 | (uint32_t)s->played << 9 | (uint32_t)s->velocity << 10 |
                           (uint32_t)s->gate << 17 | cur << 24, s->cc_a | (uint32_t)s->cc_b << 8 | (uint32_t)s->cc_c << 16);
@@ -335,4 +395,16 @@ static void draw_dpx_bridge(void)
             dpx_draw_cell(i, st, cur);
         }
     }
+}
+/* the keys to light: those held, and the step playing, running over the 16 white keys as the cells do on the screen (2026-12-30;
+ * past step 16, the second half starts again on the first key). Stopped: C4, no transposition. A key held on the lit one
+ * turns it off: both stay readable */
+static uint32_t rc_leds(uint32_t held)
+{
+    int32_t c4 = 60 - RC_KEY0 - 12 * rc.oct;
+    if (rc_running()) {
+        uint32_t p = dpx_rows() == 2u ? dpx.cur_step + DPX_STEPS - dpx.loop_start : dpx.cur_step;
+        return held ^ (1u << STEP_KEY[p & 15u]);
+    }
+    return c4 >= 0 && c4 < 27 ? held ^ (1u << c4) : held;
 }

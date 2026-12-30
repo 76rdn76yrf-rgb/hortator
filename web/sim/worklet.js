@@ -26,6 +26,7 @@ class Fm1Processor extends AudioWorkletProcessor {
     else if (m.t === 'enc') s.enc(m.id, m.steps);
     else if (m.t === 'master') s.master(m.value);
     else if (m.t === 'release') s.releaseAll();
+    else if (m.t === 'dpxopen') s.dpxOpen();              // power on on the DATAPHYSIX screen, as the FM-1 does
     else if (m.t === 'dpxcc') s.dpxCc(m.ch, m.cc, m.value);   // DATAPHYSIX bridge test harness (dpx_midi.js / by hand)
   }
 

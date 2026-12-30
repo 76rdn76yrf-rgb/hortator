@@ -94,6 +94,8 @@ function buildLegend() {
   d.innerHTML = `<summary>DATAPHYSIX : qui fait quoi</summary>
 <b>SELECT</b> page (STEPS, BEND, NOTES...)  <b>PRESETS</b> canal du pont<br>
 <b>clavier</b> transpose  <b>OCT</b> octave  <b>ARP</b> machine DM / NW / PLAYER<br>
+<b>touches blanches</b> le pas joué (à l'arrêt : C4)  <b>PLAY</b> allumé quand Logic joue<br>
+<b>GLO + SEQ</b> tenus : boîte à rythmes, et retour<br>
 <br><b>page BEND</b><br>KNOB1 style, 2 amplitude, 3 longueur, 4 surprise<br>FX nouvelle phrase, ENV ON/OFF, SEL auto, LFO reset<br>
 <br><b>machine PLAYER</b> (autres pages)<br>KNOB1 root, 2 player, 3 suivi, 4 style du joueur<br>FX nouvelle grille, SEL nouveau lead, ENV live, LFO reset<br>
 <br><b>machines DM / NW</b><br>KNOB1 root, 2 style, 3 basse, 4 densité<br>FX progression, SEL basse, ENV hold, LFO reset, EDIT undo`;

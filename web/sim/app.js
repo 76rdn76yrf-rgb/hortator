@@ -317,14 +317,9 @@ async function powerSwitch() {                     // the first flip starts the 
   if (poweredOff) { releaseAll(); await ctx.suspend(); }
   else await ctx.resume();
 }
-// ?dpx in the address (2026-12-30): the page goes straight to the FM-1, and the power switch also opens the DATAPHYSIX screen
-// (GLO + SEQ held for it), so one click is enough to play with Logic
-const DPX = new URLSearchParams(location.search).has('dpx');
-function openDpx() {
-  const hold = ['GLO', 'SEQ'].map(l => `btn:${BTN.findIndex(b => b.label === l)}`);
-  setTimeout(() => hold.forEach(c => press(c, 'dpx')), 600);
-  setTimeout(() => hold.forEach(c => release(c, 'dpx')), 1150);
-}
+// the FM-1 starts on the DATAPHYSIX screen (2026-12-30, firmware DPX_BOOT), so does the page; ?drums starts on the drum machine.
+// ?dpx in the address: the page goes straight to the FM-1, past the landing page
+const QUERY = new URLSearchParams(location.search), DPX = QUERY.has('dpx'), DRUMS = QUERY.has('drums');
 async function powerOn() {
   const btn = els.power, pnote = document.getElementById('power-note');
   btn.disabled = true;
@@ -357,7 +352,7 @@ async function powerOn() {
     });
     pnote.hidden = true;
     btn.disabled = false;
-    if (DPX) openDpx();
+    if (!DRUMS) send({ t: 'dpxopen' });
   } catch (err) {
     btn.disabled = false;
     setSwitch(false);

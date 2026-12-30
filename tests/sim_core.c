@@ -66,6 +66,8 @@ void sim_init(int fresh)                                 /* main.c's boot order 
     sim_next_frame = sim_samples + SIM_FRAME_SAMPLES;
 }
 
+void sim_dpx_open(void) { dpx_power_on(); }               /* the browser: power on on the DATAPHYSIX screen, as the FM-1 does */
+
 uint32_t sim_render(uint32_t frames)                     /* interleaved float stereo into sim_audio(); UI frames run */
 {
     uint32_t i, ui_frames = 0;

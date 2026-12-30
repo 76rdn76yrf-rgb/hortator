@@ -460,6 +460,9 @@ def drum_label():
     it ships (docs/VERSIONING.md)"""
     def git(*a):
         return subprocess.run(["git", *a], cwd=SRC, capture_output=True, text=True).stdout.strip()
+    note = SRC / "COMMIT.txt"                       # a source folder without git (tools/mac): the commit it was made from
+    if note.exists():
+        return f"drum-{drum_version.read()}+{note.read_text().strip()}"
     rev = git("rev-parse", "--short", "HEAD") or "unknown"
     return f"drum-{drum_version.read()}+{rev}" + ("-dirty" if git("status", "--porcelain", "--untracked-files=no") else "")
 

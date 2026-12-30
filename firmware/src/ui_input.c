@@ -234,11 +234,13 @@ static void ui_leds(void)
     led_put(nl, panel.btn[B_SCL], ui.keys);           /* KEYS (spec §5) */
     led_put(nl, panel.btn[B_ENV], ui.env);            /* STEPS (spec 2026-10-24) */
     if (ui.dpx_bridge) {                              /* the DATAPHYSIX bridge screen: ENV HOLD on, ARP the NW machine,
-                                                       * OCT- / OCT+ the keyboard moved, the keys held, C4 */
+                                                       * OCT- / OCT+ the keyboard moved, the keys held, the step
+                                                       * playing on the white keys (stopped: C4), PLAY while the
+                                                       * sequence runs in Logic */
         uint32_t m = rc_leds(fm1_in.notes);
         for (k = 0; k < FM1_NCOL; k++)
             nl[k] = 0;
-        led_put(nl, panel.btn[B_PLAY], song.playing && ((song.tick / 64u) & 1u) == 0u);
+        led_put(nl, panel.btn[B_PLAY], song.playing ? ((song.tick / 64u) & 1u) == 0u : rc_running());
         led_put(nl, panel.btn[B_ENV], rc_bend_page() ? dpx.bend_on : rc.mach == RC_PL ? rc.live : rc.hold);
         led_put(nl, panel.btn[B_ARP], rc.mach == RC_NW || (rc.mach == RC_PL && ((fm1_ms / 200u) & 1u)));
         led_put(nl, panel.btn[B_OCTDN], rc.oct < 0);
@@ -1339,8 +1341,9 @@ static void ui_input(void)
         tools_panel(pressed);
         return;
     }
-    if (ui.dpx_bridge) {                                /* the DATAPHYSIX bridge screen owns the panel: PLAY as
-                                                         * ever, SELECT turns its pages (STEPS/NOTES/VELO/GATE/
+    if (ui.dpx_bridge) {                                /* the DATAPHYSIX bridge screen owns the panel: PLAY starts
+                                                         * nothing (2026-12-30: the sequence plays in Logic; the
+                                                         * FM-1's own drums only stop by it), SELECT turns its pages (STEPS/NOTES/VELO/GATE/
                                                          * CCA/CCB/CCC, dpx_bridge.c); PRESET turns which of several
                                                          * simultaneous instances it listens to (2026-12-15, at the
                                                          * author's request: one encoder each, so switching pages
@@ -1351,8 +1354,13 @@ static void ui_input(void)
         static void (*const act[NB])(void) = {[B_FX] = rc_gen, [B_SCL] = rc_gen_bass, [B_ENV] = rc_hold,
                                               [B_LFO] = rc_reset, [B_EDIT] = rc_undo, [B_ARP] = rc_machine};
         uint32_t b;
-        if ((pressed >> panel.btn[B_PLAY]) & 1u)
-            play_press();
+        rc_tick();
+        if ((pressed >> panel.btn[B_PLAY]) & 1u) {
+            if (song.playing || chain_busy())
+                play_press();
+            else
+                rc_show("PLAY", "DANS LOGIC");
+        }
         for (b = 0; b < NB; b++)
             if (act[b] && ((pressed >> panel.btn[b]) & 1u))
                 act[b]();
@@ -1364,6 +1372,8 @@ static void ui_input(void)
             dpx_bridge_cycle_page(s);
         if ((s = panel_enc(EN_PRESET)) != 0) {
             dpx_bridge_cycle_channel(s);
+            rc.tries = 0;
+            rc.t_sync = fm1_ms;
             rc_push(RC_CC_SYNC);                    /* another sequence: ask it for everything (2026-12-30) */
         }
         for (b = 0; b < 4u; b++)

@@ -642,6 +642,21 @@ static void safe_start_check(void)
             usr_nz[k] = 0;
 }
 
+/* 2026-12-30, the author's request: the FM-1 starts on the DATAPHYSIX screen (GLO + SEQ held: the drum machine, and
+ * back). DPX_BOOT: felucca.c sets it for the FM-1; the host tests start on TRACKS as upstream's. Not in safe start, nor
+ * over a question the project load asks */
+#ifndef DPX_BOOT
+#define DPX_BOOT 0
+#endif
+static void dpx_power_on(void)
+{
+    if (safe_start || ui.confirm)
+        return;
+    ui.dpx_bridge = 1;
+    ui.force = 1;
+    rc_open(1);
+}
+
 /* felucca_init (main.c): everything the drum firmware sets up before audio and USB start */
 static void drum_boot_init(void)
 {
@@ -655,6 +670,9 @@ static void drum_boot_init(void)
     ui.force = 1;
     if (!safe_start)
         project_boot();                                /* the last saved project (project.c; no IRQ enable) */
+#if DPX_BOOT
+    dpx_power_on();
+#endif
 }
 
 /* the MODEL knob's list (fix 8, owner 2026-10-21): MD -> MODERN -> CLASSIC, as the preset banks; within MD and CLASSIC
