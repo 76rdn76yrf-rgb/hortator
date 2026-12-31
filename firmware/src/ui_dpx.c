@@ -283,8 +283,8 @@ static void dpx_chord_text(char *b, uint32_t sz)    /* the PLAYER's chord, "AMIN
 }
 static void dpx_header(int bend)
 {
-    char line2[40], ch[12], nm[DPX_NAME_LEN + 1u];
-    int32_t room, nlen;
+    char line2[40], ch[12], nm[DPX_NAME_LEN + 1u], chn[8];
+    int32_t room, nlen, chn_w = 0;
     cv_begin(240, 34, C_INK);
     cv_oy = 0;
     if (rc_showing()) {                             /* the remote (dpx_remote.c): what a knob or button just did, 1.5 s */
@@ -293,8 +293,16 @@ static void dpx_header(int bend)
         cv_blit(0, 0);
         return;
     }
+    /* 2026-12-31 (the author: wants the bridge channel big, top right, so he can tell at a glance which track he is
+     * editing): "CHn", same size as the track name, right-aligned on line 1. Sits left of the PLAYER's chord box
+     * when both are up; the track name's room shrinks for either or both. */
+    chn[0] = 'C';
+    chn[1] = 'H';
+    chn[2] = 0;
+    fmt_int(chn + 2, (int32_t)dpx_bridge_channel() + 1);
+    chn_w = md_text_w(&MD_F3, 2u, chn);
     dpx_chord_text(ch, sizeof ch);
-    room = 232 - (ch[0] ? md_text_w(&MD_F3, 2u, ch) + 14 : 0);
+    room = 232 - (chn_w + 10) - (ch[0] ? md_text_w(&MD_F3, 2u, ch) + 14 : 0);
     str_cpy(nm, bend ? (dpx.shape_kind == 2u && !dpx.bend_on ? "LFO PITCH" : RC_BEND[dpx_bend_style_i()])
                      : !dpx_heard ? "ATTENTE LOGIC" : dpx.name[0] ? dpx.name : DPX_PG_NAME[dpx_bridge_page()], sizeof nm);
     nlen = (int32_t)str_len(nm);
@@ -306,6 +314,7 @@ static void dpx_header(int bend)
         cv_rect(240 - w - 9, 1, w + 8, 18, C_BG);
         md_text(240 - w - 5, 3, &MD_F3, 2u, ch, C_INK);
     }
+    md_text(240 - chn_w - 7 - (ch[0] ? md_text_w(&MD_F3, 2u, ch) + 11 : 0), 3, &MD_F3, 2u, chn, C_BG);
     line2[0] = 0;
     if (dpx.root_ok) {                              /* 2026-12-25 (script 20.228, CC101): the key, first on the line */
         str_cpy(line2, N_NOTE[dpx.root_pc % 12u], sizeof line2);
