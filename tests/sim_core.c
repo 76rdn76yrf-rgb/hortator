@@ -151,6 +151,16 @@ void sim_dpx_cc(uint32_t ch, uint32_t cc, uint32_t v)     /* DATAPHYSIX bridge t
                                      * CC127 (remote view-select, any channel) works here too */
 }
 
+void sim_dpx_pb(uint32_t lsb, uint32_t msb)               /* 2026-12-26 (l'auteur) : la vraie courbe de Pitch Bend de
+                                                          * la page DPX BEND, appelee depuis web/sim/engine.js comme
+                                                          * sim_dpx_cc ci-dessus, pour un vrai message 0xEn que le
+                                                          * navigateur a lu sur le bus IAC (dpx_midi.js) plutot
+                                                          * qu'un CC -- appelle le meme dpx_bridge_pb() que le vrai
+                                                          * chemin MIDI (seq.c). */
+{
+    dpx_bridge_pb(lsb, msb);
+}
+
 void sim_enc(uint32_t role, int32_t steps)                /* role = EN_SELECT .. EN_K4, + = clockwise */
 {
     if (role < NE)

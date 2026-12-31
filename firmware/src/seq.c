@@ -718,6 +718,13 @@ static void midi_block(void)
                                                                  * on any channel (2026-12-16): display-only, never
                                                                  * learned (dpx_bridge.c) */
             continue;
+        if (st == 0xE0u) {                          /* 2026-12-26: real Pitch Bend, any channel -- the DPX BEND
+                                                     * page's actual curve (dpx_bridge.c dpx_bridge_pb), never
+                                                     * used for anything else in this firmware, so swallowing it
+                                                     * here is safe: display-only, never learned */
+            dpx_bridge_pb(d1, d2);
+            continue;
+        }
         if (st == 0xB0u) {                          /* a CC, any channel: MIDI LEARN's (midi_learn.c) */
             learn_cc(d1, d2);
             continue;

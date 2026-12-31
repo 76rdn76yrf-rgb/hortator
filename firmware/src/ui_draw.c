@@ -3020,30 +3020,35 @@ static const char *const DPX_PG_NAME[DPX_PG_COUNT] = {
     "DPX STEPS", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C", "DPX BEND"
 };
 
-/* DPX_PG_BEND (2026-12-26, l'auteur : retour visuel de la courbe qui agit sur le BEND, jusque-la seulement un
- * "BEND ON/OFF" en texte) : la zone ou STEPS dessine habituellement sa grille de 32 cases devient une petite courbe
- * qui defile, tracee a partir de dpx.bend_hist (dpx_bridge.c, un echantillon par paquet CC116, le plus recent en
- * index 0). Lecture gauche->droite comme un oscilloscope : le plus ancien echantillon a gauche, le plus recent a
- * droite, pour que l'oeil suive le bend "arriver" du bord droit. Valeur 64 (centre de la plage 0-127 envoyee par le
- * script, voir BRIDGE_CC.bendVal) = pas de bend, trace sur la ligne zero du milieu. Purement visuel : ne touche a
- * aucun MIDI, aucun etat sequenceur, comme le reste de cet ecran. */
+/* DPX_PG_BEND (2026-12-26, l'auteur : "oui je voudrais la vraie courbe") : la zone ou STEPS dessine habituellement
+ * sa grille de 32 cases devient le trace du vrai Pitch Bend MIDI (0xEn, dpx_bridge.c dpx_bridge_pb), pas un resume
+ * texte -- l'ancienne version de cette page lisait dpx.bend_hist, alimente par CC116 (bend_val), qui ne dit que
+ * SI un generateur de bend tourne et LEQUEL, jamais la courbe qu'il dessine reellement, puisque cette courbe
+ * n'a jamais ete encodee dans un CC. Lecture gauche->droite comme un oscilloscope : le plus ancien echantillon a
+ * gauche, le plus recent a droite (dpx.bend_curve_pos est l'index du plus ancien encore dans le ring buffer, donc
+ * le prochain a ecrire). Plate sur la ligne du milieu tant qu'aucun vrai message Pitch Bend n'est arrive
+ * (dpx.bend_curve_ok), avec un mot pour le dire plutot qu'une fausse courbe a zero muette. Purement visuel : ne
+ * touche a aucun MIDI, aucun etat sequenceur, comme le reste de cet ecran. */
 static void draw_dpx_bend(void)
 {
     const int32_t w = 240, h = 240 - 37, midy = h / 2, amp = h / 2 - 6;
-    uint32_t i, n = dpx.bend_hist_n;
+    uint32_t i;
     cv_begin(w, h, C_BG);
     cv_rect(0, midy, w, 1, C_INK);                               /* ligne zero : reperage visuel du "pas de bend" */
-    if (n >= 2u) {
-        int32_t step = w / (int32_t)(DPX_BEND_HIST - 1u);
+    if (dpx.bend_curve_ok) {
+        int32_t step = w / (int32_t)(DPX_BEND_N - 1u);
         if (step < 1)
             step = 1;
-        for (i = 0; i + 1u < n; i++) {
+        for (i = 0; i + 1u < DPX_BEND_N; i++) {
             int32_t x0 = (int32_t)i * step, x1 = (int32_t)(i + 1u) * step;
-            int32_t v0 = (int32_t)dpx.bend_hist[n - 1u - i] - 64, v1 = (int32_t)dpx.bend_hist[n - 2u - i] - 64;
+            int32_t v0 = dpx.bend_curve[(dpx.bend_curve_pos + i) % DPX_BEND_N];
+            int32_t v1 = dpx.bend_curve[(dpx.bend_curve_pos + i + 1u) % DPX_BEND_N];
             if (x1 >= w)
                 break;
-            cv_line(x0, midy - v0 * amp / 64, x1, midy - v1 * amp / 64, C_INK);
+            cv_line(x0, midy - v0 * amp / 8192, x1, midy - v1 * amp / 8192, C_INK);
         }
+    } else {
+        md_text(4, midy - 6, &MD_F3, 1u, "NO PITCH BEND RECEIVED YET", C_INK);
     }
     {
         char b[20];

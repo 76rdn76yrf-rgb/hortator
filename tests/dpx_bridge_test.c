@@ -88,6 +88,24 @@ int main(void)
     dpx_bridge_cc(116, 90); dpx_bridge_cc(117, 5); dpx_bridge_cc(118, 127);
     check("BEND value/style/on", dpx.bend_val == 90 && dpx.bend_style == 5 && dpx.bend_on == 1);
 
+    /* 5b) 2026-12-26 (l'auteur : "oui je voudrais la vraie courbe") : la vraie courbe de Pitch Bend (DPX_PG_BEND),
+     * decodee par dpx_bridge_pb a partir de vrais messages 0xEn, independante du resume CC116-118 teste ci-dessus.
+     * Ordre MIDI (lsb, msb), celui que dpx_bridge_pb attend. */
+    memset(&dpx, 0, sizeof dpx);
+    check("BEND curve: starts unreceived", dpx.bend_curve_ok == 0u);
+    dpx_bridge_pb(0u, 64u);                             /* msb=64,lsb=0 -> (64<<7)|0 - 8192 = 0 : centre */
+    check("BEND curve: centre (64<<7 | 0) decodes to 0", dpx.bend_curve[0] == 0);
+    check("BEND curve: marked received after the first message", dpx.bend_curve_ok == 1u);
+    dpx_bridge_pb(127u, 127u);                          /* msb=127,lsb=127 -> 16383 - 8192 = 8191 : max up */
+    check("BEND curve: full up decodes to 8191", dpx.bend_curve[1] == 8191);
+    dpx_bridge_pb(0u, 0u);                               /* msb=0,lsb=0 -> 0 - 8192 = -8192 : max down */
+    check("BEND curve: full down decodes to -8192", dpx.bend_curve[2] == -8192);
+    check("BEND curve: write position advanced by 3", dpx.bend_curve_pos == 3u);
+    check("BEND curve: CC116-118 (bend_val/style/on) untouched by Pitch Bend", dpx.bend_on == 0u);
+    for (i = 0; i < DPX_BEND_N; i++)
+        dpx_bridge_pb(0u, 64u);
+    check("BEND curve: write position wraps after DPX_BEND_N messages", dpx.bend_curve_pos == 3u);
+
     /* 6) a step index wraps modulo DPX_STEPS (the script sends step % MAX_STEPS) */
     memset(&dpx, 0, sizeof dpx);
     dpx_bridge_cc(108, 32);

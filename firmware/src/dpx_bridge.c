@@ -28,8 +28,14 @@ enum { DPX_PG_STEPS, DPX_PG_NOTES, DPX_PG_GLIDE, DPX_PG_VELO, DPX_PG_GATE, DPX_P
                                   * page pour ne pas decaler l'ordre des pages existantes (tests host compris) */
        DPX_PG_COUNT };
 
-#define DPX_BEND_HIST 60u        /* longueur de l'historique de bend_val affiche par la page DPX_PG_BEND
-                                  * (ui_draw.c draw_dpx_bend) : un echantillon par paquet CC116 recu */
+#define DPX_BEND_N 60u           /* 2026-12-26 (l'auteur: "oui je voudrais la vraie courbe") : longueur
+                                  * du ring buffer de la VRAIE courbe de Pitch Bend (ui_draw.c draw_dpx_bend), lu
+                                  * par dpx_bridge_pb() ci-dessous a chaque message MIDI 0xEn reel (statut Pitch
+                                  * Bend, seq.c midi_block) -- remplace l'historique base sur CC116/bend_val
+                                  * (l'ancien DPX_BEND_HIST) : ce CC ne porte qu'un resume (etat marche/arret +
+                                  * quel generateur), jamais la courbe reellement jouee, puisque cette courbe
+                                  * n'a jamais ete encodee dans un CC. CC116/117/118 restent decodes plus bas pour
+                                  * le texte du bandeau (BEND ON/OFF), inchange. */
 
 typedef struct {
     uint8_t type;          /* 0 off, 1 note, 2 glide, 3 tie (decoded from the 0/42/85/127 encoding) */
@@ -47,10 +53,13 @@ typedef struct {
     uint8_t cur_step;          /* last CC108: the playing cursor, advances even on a silent/disabled step */
     uint8_t edit_step;         /* last CC119: which step an edit packet (120-126) refers to */
     uint8_t bend_val, bend_style, bend_on;
-    uint8_t bend_hist[DPX_BEND_HIST]; /* bend_hist[0] = le plus recent echantillon de bend_val, decale a chaque
-                                       * CC116 (voisin le plus ancien en dernier) : draw_dpx_bend (ui_draw.c) le lit
-                                       * tel quel pour tracer une courbe qui defile */
-    uint8_t bend_hist_n;              /* nombre d'echantillons deja recus, plafonne a DPX_BEND_HIST */
+    int16_t bend_curve[DPX_BEND_N];   /* 2026-12-26 : vraie valeur de Pitch Bend (-8192..8191, 0 = centre), un
+                                       * echantillon par message MIDI 0xEn reel (dpx_bridge_pb), ring buffer :
+                                       * bend_curve_pos = index du plus ANCIEN (= prochaine case a ecrire) ;
+                                       * draw_dpx_bend (ui_draw.c) lit du plus ancien au plus recent */
+    uint8_t bend_curve_pos;
+    uint8_t bend_curve_ok;             /* 0 tant qu'aucun vrai message Pitch Bend n'est arrive (courbe plate mais
+                                       * honnete plutot qu'un "pas de donnees" silencieux) */
     uint8_t name_raw[DPX_NAME_LEN];   /* CC80-95 as received, one byte per position, space (32) until set */
     char name[DPX_NAME_LEN + 1u];    /* name_raw with trailing spaces trimmed and a terminator added, recomputed
                                       * by dpx_name_trim on every CC80-95 (dpx_bridge.c keeps this in sync so
@@ -214,20 +223,8 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     case 113: dpx.steps[dpx.cur_step].cc_a = (uint8_t)v; return 1;
     case 114: dpx.steps[dpx.cur_step].cc_b = (uint8_t)v; return 1;
     case 115: dpx.steps[dpx.cur_step].cc_c = (uint8_t)v; return 1;
-    case 116: {                                       /* 2026-12-26 (l'auteur) : courbe de bend, un echantillon
-                                                        * par paquet (le script republie CC116 en continu pendant
-                                                        * que le BEND tourne, bendTick) ; decalage simple, pas une
-                                                        * file circulaire indicee : DPX_BEND_HIST est petit (60) et
-                                                        * ce CC arrive au rythme MIDI, pas au rythme audio */
-        uint32_t k;
-        for (k = DPX_BEND_HIST - 1u; k > 0u; k--)
-            dpx.bend_hist[k] = dpx.bend_hist[k - 1u];
-        dpx.bend_hist[0] = (uint8_t)v;
-        if (dpx.bend_hist_n < DPX_BEND_HIST)
-            dpx.bend_hist_n++;
-        dpx.bend_val = (uint8_t)v;
-        return 1;
-    }
+    case 116: dpx.bend_val = (uint8_t)v; return 1;        /* resume seulement (bandeau BEND ON/OFF) ; la
+                                                          * vraie courbe vient de dpx_bridge_pb(), pas d'ici */
     case 117: dpx.bend_style = (uint8_t)v; return 1;
     case 118: dpx.bend_on = v ? 1u : 0u; return 1;
     case 119: dpx.edit_step = (uint8_t)(v % DPX_STEPS); return 1;
@@ -278,4 +275,19 @@ static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
         }
     }
     return ch == dpx_bridge_channel() ? dpx_bridge_cc(cc, v) : 0;
+}
+
+/* called from seq.c's midi_block() for a real Pitch Bend message (status 0xEn), on ANY channel (2026-12-26, a
+ * l'auteur: "oui je voudrais la vraie courbe"): le generateur de bend du script envoie son vrai Pitch Bend sur
+ * bendCh() (DATAPHYSIX_ROTO_CONTROL.js, par defaut OUT_CH, le canal de sortie du synthe -- different du canal
+ * dedie du bridge, choisi independamment par l'auteur sur chaque projet), donc le limiter a dpx_bridge_channel()
+ * comme pour les CC le rendrait muet des qu'un projet change de canal de sortie. L'accepter sur tout canal est
+ * sans risque ici (contrairement a CC100/127 ci-dessus) : un vrai Pitch Bend n'a pas d'autre sens dans ce firmware,
+ * rien ne peut le confondre avec autre chose. lsb/msb dans l'ordre du fil MIDI (comme d1, d2 dans seq.c). */
+static void dpx_bridge_pb(uint32_t lsb, uint32_t msb)
+{
+    int16_t v = (int16_t)(((msb & 0x7Fu) << 7) | (lsb & 0x7Fu)) - 8192; /* 14 bits, centre : 0 = pas de bend */
+    dpx.bend_curve[dpx.bend_curve_pos] = v;
+    dpx.bend_curve_pos = (uint8_t)((dpx.bend_curve_pos + 1u) % DPX_BEND_N);
+    dpx.bend_curve_ok = 1u;
 }

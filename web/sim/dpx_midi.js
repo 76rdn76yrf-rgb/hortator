@@ -55,7 +55,20 @@ export function dpxMidiOut(messages) {
 
 export function onCC(send) {
   return e => {
-    const [status, cc, value] = e.data;
+    const [status, d1, d2] = e.data;
+    if ((status & 0xF0) === 0xE0) {                     // 2026-12-26 (l'auteur: "oui je voudrais la vraie
+                                                         // courbe"): le vrai Pitch Bend (page DPX BEND), sur
+                                                         // N'IMPORTE QUEL canal -- contrairement aux CC du
+                                                         // bridge ci-dessous, pas limite a 8-15: le script
+                                                         // l'envoie sur bendCh() (DATAPHYSIX_ROTO_CONTROL.js,
+                                                         // OUT_CH par defaut, le canal de sortie du synthe),
+                                                         // que l'auteur route sur ce meme bus IAC pour que la
+                                                         // courbe s'affiche (dpx_bridge_pb n'a pas de filtre de
+                                                         // canal, meme raison). d1/d2 = (lsb, msb), ordre du fil.
+      send({ t: 'dpxpb', lsb: d1, msb: d2 });
+      return;
+    }
+    const [, cc, value] = e.data;
     if ((status & 0xF0) !== 0xB0) return;
     const ch = status & 0x0F;                           // 0-indexed: 8..15 = MIDI channel 9..16
     if (REMOTE_SELECT.includes(cc)) {
