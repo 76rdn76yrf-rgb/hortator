@@ -47,7 +47,9 @@ int main(void)
     tap(B_HOME); run_ms(60);
 
     sim_key(3, 1); run_ms(40);                              /* held while the screen opens: the FM-1's own */
-    chord();
+    chord(); take();
+    check("opened: it asks the script for everything (CC119)", mn == 2u && got(0, 0xBB, 119, 127) && got(1, 0xBB, 119, 0));
+    sim_dpx_cc(15u, 61, 0);                                 /* the script answers: the question is not asked again */
     check("the screen is open; HOLD on, as the script starts", ui.dpx_bridge && rc.on && rc.hold);
     sim_key(3, 0); run_ms(40); take();
     check("a key down before it opened sends no note-off", mn == 0u);
@@ -104,6 +106,23 @@ int main(void)
     check("STYLE, BASS, DENSITY NW (CC33, 34, 35), apart from DM's",
           got(0, 0xBB, 33, 68) && got(1, 0xBB, 34, 18) && got(2, 0xBB, 35, 68) && rc.style[0] == 15u);
 
+    tap(B_ARP); take();                                     /* 2026-12-30: the PLAYER (script 20.247), channel 16 */
+    check("ARP: the PLAYER machine, nothing sent", rc.mach == RC_PL && mn == 0u);
+    sim_enc(EN_K2, 1); run_ms(30); sim_enc(EN_K3, -1); run_ms(30); sim_enc(EN_K4, 4); run_ms(30); take();
+    check("PLAYER, SUIVI (channel 16 CC113, 114), JOUEUR (channel 12 CC47)", mn == 3u && got(0, 0xBF, 113, 8) && got(1, 0xBF, 114, 64) && got(2, 0xBB, 47, 102));
+    take(); tap(B_FX); take(); check("FX: NOUV GRILLE (channel 16 CC111)", mn == 2u && got(0, 0xBF, 111, 127) && got(1, 0xBF, 111, 0));
+    push_test("SCL: GEN JOUEUR (CC54)", B_SCL, 54);
+    tap(B_ENV); take(); check("ENV: LIVE on (CC55 127)", mn == 1u && got(0, 0xBB, 55, 127));
+    sim_enc(EN_SELECT, 1); run_ms(40); take();              /* the BEND page: channel 7 */
+    sim_enc(EN_K1, 1); run_ms(30); sim_enc(EN_K2, -1); run_ms(30); sim_enc(EN_K3, 2); run_ms(30); sim_enc(EN_K4, 1); run_ms(30); take();
+    check("BEND page: STYLE, AMPLITUDE, LENGTH, SURPRISE (channel 7 CC1, 7, 8, 6)", mn == 4u && got(0, 0xB6, 1, 9) && got(1, 0xB6, 7, 123) && got(2, 0xB6, 8, 64) && got(3, 0xB6, 6, 42));
+    tap(B_FX); take(); check("FX: a new phrase (channel 7 CC2)", mn == 2u && got(0, 0xB6, 2, 127) && got(1, 0xB6, 2, 0));
+    tap(B_ENV); take(); check("ENV: BEND on (channel 7 CC3)", mn == 1u && got(0, 0xB6, 3, 127));
+    tap(B_SCL); take(); check("SCL: AUTO 1 (channel 7 CC4)", mn == 1u && got(0, 0xB6, 4, 32));
+    tap(B_LFO); take(); check("LFO: RESET BEND (channel 7 CC18)", mn == 2u && got(0, 0xB6, 18, 127) && !dpx.bend_on);
+    sim_enc(EN_SELECT, -1); run_ms(40); tap(B_LFO);
+    check("RESET stops the PLAYER and LIVE", rc.style[RC_PL] == 0u && !rc.live); take();
+
     {   /* a long hold of a button that has a job of its own elsewhere: no layer, no map, no menu under the screen */
         static const uint8_t hb[] = {B_FX, B_SAVE, B_ENV, B_EDIT, B_REC, B_HOME, B_SCL, B_OCTUP};
         for (i = 0, ok = 1; i < sizeof hb; i++) {
@@ -123,6 +142,73 @@ int main(void)
     check("its note-off still goes out (no hung note)", mn == 1u && got(0, 0x80, 58, 0));
     sim_key(5, 1); run_ms(20); sim_key(5, 0); run_ms(20); sim_enc(EN_K1, 1); run_ms(20); take();
     check("closed again: nothing sent", mn == 0u && rc.drops == 0u);
+    /* ---- 2026-12-30: power on on the screen, the question asked until it is answered, the script's own positions, the step on
+     * the white keys, PLAY */
+#define LEDK(k) ({ uint32_t q_ = led_pos[14u + (k)]; (fm1_led[q_ >> 3] >> (q_ & 7u)) & 1u; })
+#define LEDB(b) ({ uint32_t q_ = led_pos[panel.btn[b]]; (fm1_led[q_ >> 3] >> (q_ & 7u)) & 1u; })
+    sim_init(1); memset(&rc, 0, sizeof rc); dpx_bridge_clear(); dpx_bridge_set_page(0); take();
+    check("the host tests start on TRACKS (DPX_BOOT 0)", !ui.dpx_bridge);
+    sim_dpx_open(); run_ms(60); take();
+    check("power on: the screen is open and asks", ui.dpx_bridge && rc.on && mn == 2u && got(0, 0xBB, 119, 127));
+    run_ms(4300); take();
+    check("nobody answers: asked again every 2 s", mn == 4u && got(0, 0xBB, 119, 127) && got(2, 0xBB, 119, 127));
+    run_ms(30000); take(); run_ms(5000); take();
+    check("... then it gives up (10 times)", mn == 0u && rc.tries == 10u);
+    rc.host = 0; run_ms(500); take();
+    check("the cable plugged in: it asks again", mn == 2u && got(0, 0xBB, 119, 127));
+    sim_dpx_cc(15u, 101, 9); run_ms(5000); take();
+    check("an answer: no more questions", mn == 0u);
+    {   /* CC64..76, the script's own positions */
+        static const uint8_t V[13] = {4, 3, 127, 7, 5, 0, 1, 1, 5, 0, 1, 64, 2};
+        for (i = 0; i < 13u; i++) sim_dpx_cc(15u, 64u + i, V[i]);
+        run_ms(40);
+        check("CC64..76: every setting taken over",
+              rc.style[0] == 4u && rc.bass[0] == 3u && rc.dens[0] == 127u && rc.style[1] == 7u && rc.bass[1] == 5u && rc.dens[1] == 0u &&
+              rc.style[2] == 1u && rc.follow == 1u && rc.lead == 5u && !rc.hold && rc.live && rc.bsurp == 64u && rc.bauto == 2u);
+        take(); check("... and nothing sent back", mn == 0u);
+        sim_enc(EN_K2, 1); run_ms(30); sim_dpx_cc(15u, 64, 4); run_ms(100);
+        check("a knob being turned is not pulled back by a late answer", rc.style[0] == 5u);
+        sim_dpx_cc(15u, 64, 5); run_ms(900); check("... the last answer is taken once the hand has left", rc.style[0] == 5u);
+        for (i = 0; i < 13u; i++) sim_dpx_cc(15u, 64u + i, 127);
+        run_ms(40);
+        check("out of range values are held to the lists", rc.style[2] == 15u && rc.follow == 2u && rc.lead == 5u && rc.bass[1] == 7u && rc.bauto == 4u);
+        for (i = 0; i < 128u; i++) { for (k = 0; k < 13u; k++) sim_dpx_cc(15u, 64u + k, (i * 31u + k) & 127u); tap(i % 3u ? B_ARP : B_FX); }
+        check("... any value on any machine: still standing", 1);
+    }
+    take();
+    tap(B_PLAY); take();
+    check("PLAY: nothing starts, nothing is sent, the screen says where", !song.playing && mn == 0u && !strcmp(rc.val, "DANS LOGIC"));
+    check("stopped: C4 lit, PLAY dark", LEDK(7) && !LEDB(B_PLAY));
+    sim_dpx_cc(15u, 98, 4); sim_dpx_cc(15u, 99, 16);         /* a loop of 16 from step 5 */
+    for (i = 0, ok = 1; i < 40u; i++) {
+        sim_dpx_cc(15u, 108, (4u + i % 16u) % 32u); run_ms(60);
+        for (k = 0; k < 16u; k++) ok &= LEDK(STEP_KEY[k]) == (k == i % 16u);
+        run_ms(60);
+    }
+    check("playing: one white key lit, the step's place in the loop", ok);
+    check("... PLAY lit", LEDB(B_PLAY));
+    sim_key(7, 1); run_ms(40); take();
+    check("... the keys still transpose", mn == 1u && got(0, 0x90, 60, 100));
+    sim_key(7, 0); run_ms(1200);
+    check("stopped: back to C4, PLAY dark", LEDK(7) && !LEDK(4) && !LEDB(B_PLAY));
+    sim_dpx_cc(15u, 98, 0); sim_dpx_cc(15u, 99, 32);
+    for (i = 0, ok = 1; i < 64u; i++) { sim_dpx_cc(15u, 108, i % 32u); run_ms(50); ok &= LEDK(STEP_KEY[i % 16u]); }
+    check("32 steps: the 16 keys twice", ok);
+    for (i = 0, ok = 1; i < 6u; i++) { sim_dpx_cc(15u, 108, i); run_ms(1900); if (i) ok &= LEDK(STEP_KEY[i]); }
+    check("slow steps (2 s): it does not go out between two", ok);
+    song.playing = 1; tap(B_PLAY); run_ms(60);
+    check("PLAY still stops the FM-1's own drums", !song.playing);
+    take(); run_ms(3000); chord(); check("GLO + SEQ: the drum machine", !ui.dpx_bridge && !rc.on);
+    chord(); check("... and back", ui.dpx_bridge && rc.on);
+    {   /* every value under a knob: in its 58 px, whatever the list */
+        uint32_t wide = 0;
+        for (i = 0; i < 3u; i++) for (k = 0; k < 16u; k++) { const char *v = RC_FAM[i][k]; if (md_text_w(&MD_F3, 1u, v) > 58) { wide++; if (!strchr(v, ' ')) printf("      cut: %s (%d px)\n", v, (int)md_text_w(&MD_F3, 1u, v)); } }
+        for (i = 0; i < 2u; i++) for (k = 0; k < 8u; k++) if (md_text_w(&MD_F3, 1u, RC_BASS[i][k]) > 58 && !strchr(RC_BASS[i][k], ' ')) printf("      cut: %s\n", RC_BASS[i][k]);
+        for (i = 0; i < RC_NBEND; i++) if (md_text_w(&MD_F3, 1u, RC_BEND[i]) > 58) printf("      cut: %s\n", RC_BEND[i]);
+        for (i = 0; i < 6u; i++) if (md_text_w(&MD_F3, 1u, RC_LEAD[i]) > 58) printf("      cut: %s\n", RC_LEAD[i]);
+        for (i = 0; i < 3u; i++) if (md_text_w(&MD_F3, 1u, RC_FOLLOW[i]) > 58) printf("      cut: %s\n", RC_FOLLOW[i]);
+        printf("      (%u styles on two lines)\n", (unsigned)wide);
+    }
     printf(fails ? "dpx_remote_test: %d FAILED\n" : "dpx_remote_test: all ok\n", fails);
     return fails != 0;
 }

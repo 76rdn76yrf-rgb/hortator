@@ -18,7 +18,8 @@
 // got through was shown regardless of which channel PRESET was tuned to. Now every channel 9-16 is let through,
 // tagged with its real channel, and the firmware's own dpx_bridge_channel() check (seq.c, exercised here through
 // sim_dpx_cc(ch, cc, v)) decides whether it's the one currently being watched -- exactly as on real hardware.
-const CC_LO = 79, CC_HI = 126;                          // dpx_bridge.c's per-channel bridge data range: 79 edited step
+const CC_LO = 50, CC_HI = 126;                          // dpx_bridge.c's per-channel bridge data range: 50-63 the BEND phrase
+                                                         // and the PLAYER's chord (script 20.247), 79 edited step
                                                          // type (script 20.237, before: 126), 80-97 song
                                                          // name + BPM (2026-12-22, script 20.224) and 108-126 the
                                                          // step/edit/bend packets (2026-12-22 fix: this file's range
@@ -95,11 +96,31 @@ function buildMenu(id, top, title) {
   return sel;
 }
 
+// what the FM-1's controls do while the DATAPHYSIX screen is open (firmware dpx_remote.c), beside the menus
+function buildLegend() {
+  const d = document.createElement('details');
+  d.id = 'dpxLegend';
+  Object.assign(d.style, {
+    position: 'fixed', top: '60px', right: '8px', zIndex: 1000, font: '12px monospace', color: '#9CFFB0', background: '#111',
+    border: '1px solid #2f6b47', borderRadius: '4px', padding: '4px 6px', maxWidth: '330px', lineHeight: '1.5',
+  });
+  d.innerHTML = `<summary>DATAPHYSIX : qui fait quoi</summary>
+<b>SELECT</b> page (STEPS, BEND, NOTES...)  <b>PRESETS</b> canal du pont<br>
+<b>clavier</b> transpose  <b>OCT</b> octave  <b>ARP</b> machine DM / NW / PLAYER<br>
+<b>touches blanches</b> le pas joué (à l'arrêt : C4)  <b>PLAY</b> allumé quand Logic joue<br>
+<b>GLO + SEQ</b> tenus : boîte à rythmes, et retour<br>
+<br><b>page BEND</b><br>KNOB1 style, 2 amplitude, 3 longueur, 4 surprise<br>FX nouvelle phrase, ENV ON/OFF, SEL auto, LFO reset<br>
+<br><b>machine PLAYER</b> (autres pages)<br>KNOB1 root, 2 player, 3 suivi, 4 style du joueur<br>FX nouvelle grille, SEL nouveau lead, ENV live, LFO reset<br>
+<br><b>machines DM / NW</b><br>KNOB1 root, 2 style, 3 basse, 4 densité<br>FX progression, SEL basse, ENV hold, LFO reset, EDIT undo`;
+  document.body.appendChild(d);
+}
+
 export function initDpxMidi(send, setStatus) {
   if (!navigator.requestMIDIAccess) {
     setStatus?.('no Web MIDI (use Chrome or Edge)');
     return;
   }
+  buildLegend();
   const menu = buildMenu('dpxMidiPort', '8px', 'DATAPHYSIX: from Logic (the screen)');
   const outMenu = buildMenu('dpxMidiOut', '34px', 'DATAPHYSIX: to Logic (keys, knobs, buttons)');
   let current = null;                                   // the MIDIInput currently attached
@@ -122,7 +143,9 @@ export function initDpxMidi(send, setStatus) {
   let setOut = () => {};
   navigator.requestMIDIAccess({ sysex: false }).then(access => {
     setOut = port => {
+      const was = outPort;
       outPort = pickOut(port, inName);
+      if (outPort && outPort !== was) { outPort.send([0xBB, 119, 127]); outPort.send([0xBB, 119, 0]); }   // the script sends all it has (20.247)
       if (port && !outPort) setStatus?.(`output refused: ${port.name} is the input's bus`);
       outMenu.value = outPort ? outPort.id : '';
       if (port === null || outPort) localStorage.setItem(PREF_OUT, outPort ? outPort.id : '');

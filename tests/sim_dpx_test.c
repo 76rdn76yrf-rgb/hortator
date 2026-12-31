@@ -85,6 +85,28 @@ int main(void)
     check("step 1 decoded as a glide", dpx.steps[1].type == 2u);
 
     sim_enc(EN_SELECT, 1);               /* SELECT: the bridge screen's own pages now (not HOME's) */
+    run_ms(40);
+    check("SELECT turned: the BEND page (2026-12-30)", dpx_bridge_page() == DPX_PG_BEND && fb_hash() != steps_page_hash);
+    {
+        uint32_t i, a, b;
+        a = fb_hash(); run_ms(300);
+        check("BEND off: a still picture", fb_hash() == a);
+        sim_dpx_cc(15u, 97, 120); sim_dpx_cc(15u, 118, 127); sim_dpx_cc(15u, 57, 1);
+        sim_dpx_cc(15u, 50, 8); sim_dpx_cc(15u, 62, 1); sim_dpx_cc(15u, 63, 112);
+        for (i = 0; i < DPX_PTS; i++) { if (i % 8u == 0u) sim_dpx_cc(15u, 51, i / 8u); sim_dpx_cc(15u, 52, 64u + i * 63u / 95u); }
+        sim_dpx_cc(15u, 53, 1); sim_dpx_cc(15u, 54, 32); sim_dpx_cc(15u, 55, 0);
+        run_ms(40); b = fb_hash();
+        check("BEND on, a phrase: it is drawn", b != a);
+        run_ms(80);
+        check("... and the car rolls on between two positions received", fb_hash() != b);
+        run_ms(400); b = fb_hash(); run_ms(200);
+        check("... but stops when the positions stop", fb_hash() == b);
+        for (i = 0; i < 128u; i++) { sim_dpx_cc(15u, 54, (i * 37u) & 127u); sim_dpx_cc(15u, 55, i); sim_dpx_cc(15u, 52, i); sim_dpx_cc(15u, 57, i & 15u);
+                                     sim_dpx_cc(15u, 50, i); sim_dpx_cc(15u, 53, i & 3u); sim_dpx_cc(15u, 56, i); sim_dpx_cc(15u, 117, i); sim_dpx_cc(15u, 59, i); run_ms(35); }
+        check("... any value in any of its CCs: still standing", 1);
+        sim_dpx_cc(15u, 118, 0); sim_dpx_cc(15u, 57, 0);
+    }
+    sim_enc(EN_SELECT, 1);
     run_ms(20);
     check("SELECT turned: NOTES page", dpx_bridge_page() == DPX_PG_NOTES);
     check("NOTES page looks different from STEPS", fb_hash() != steps_page_hash);
@@ -124,6 +146,8 @@ int main(void)
     check("SELECT turned back: NOTES page again", dpx_bridge_page() == DPX_PG_NOTES);
 
     sim_enc(EN_SELECT, -1);
+    run_ms(20);
+    sim_enc(EN_SELECT, -1);                             /* (over BEND) */
     run_ms(20);
     check("SELECT turned back to STEPS", dpx_bridge_page() == DPX_PG_STEPS);
 
@@ -229,16 +253,16 @@ int main(void)
     check("CC100 on channel 11 (not 16) is ignored", dpx_bridge_page() == DPX_PG_CCC);   /* unchanged from above */
     sim_dpx_cc(12u, 100, 0);                             /* channel 13, NOT 16: RANDOM CC A/B/C's own channel */
     check("CC100 on channel 13 (not 16) is ignored", dpx_bridge_page() == DPX_PG_CCC);   /* unchanged from above */
-    sim_dpx_cc(15u, 100, 0);                             /* channel 16: index 0, STEPS */
+    sim_dpx_cc(15u, 100, 0); sim_dpx_cc(15u, 100, 0);                             /* channel 16: index 0, STEPS */
     check("CC100 on channel 16, value 0: STEPS", dpx_bridge_page() == DPX_PG_STEPS);
-    sim_dpx_cc(15u, 100, 127);                           /* channel 16: index 7, the last page */
+    sim_dpx_cc(15u, 100, 127); sim_dpx_cc(15u, 100, 127);                           /* channel 16: index 7, the last page */
     check("CC100 on channel 16, value 127: CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
-    sim_dpx_cc(15u, 100, 64);                            /* channel 16: a mid-range value */
+    sim_dpx_cc(15u, 100, 64); sim_dpx_cc(15u, 100, 64);                            /* channel 16: a mid-range value */
     check("CC100 mid-value: a middle page", dpx_bridge_page() == (64u * (DPX_PG_COUNT - 1u) + 63u) / 127u);
     check("CC100 never touched the channel", dpx_bridge_channel() == 15u);
     sim_dpx_cc(15u, 109, 42);                           /* ordinary bridge data, still on the watched channel */
     check("switching page kept the steps: pitch still there", dpx.steps[0].pitch == 42u);
-    sim_dpx_cc(15u, 100, 0);
+    sim_dpx_cc(15u, 100, 0); sim_dpx_cc(15u, 100, 0);
     check("CC100 back to STEPS", dpx_bridge_page() == DPX_PG_STEPS);
     check("...and the step data is still there (page switch doesn't clear, unlike channel switch)",
           dpx.steps[0].pitch == 42u);

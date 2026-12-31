@@ -3017,49 +3017,8 @@ static void draw_columns(void)
  * feeds it (tests/dpx_bridge_test.c) and the chord / toggle / page switch (tests/sim_dpx_test.c, simulator only);
  * this function itself has not been seen on a screen, real or simulated (no pixel-level test). */
 static const char *const DPX_PG_NAME[DPX_PG_COUNT] = {
-    "DPX STEPS", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C", "DPX BEND"
+    "DPX STEPS", "DPX BEND", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C"
 };
-
-/* DPX_PG_BEND (2026-12-26, l'auteur : "oui je voudrais la vraie courbe") : la zone ou STEPS dessine habituellement
- * sa grille de 32 cases devient le trace du vrai Pitch Bend MIDI (0xEn, dpx_bridge.c dpx_bridge_pb), pas un resume
- * texte -- l'ancienne version de cette page lisait dpx.bend_hist, alimente par CC116 (bend_val), qui ne dit que
- * SI un generateur de bend tourne et LEQUEL, jamais la courbe qu'il dessine reellement, puisque cette courbe
- * n'a jamais ete encodee dans un CC. Lecture gauche->droite comme un oscilloscope : le plus ancien echantillon a
- * gauche, le plus recent a droite (dpx.bend_curve_pos est l'index du plus ancien encore dans le ring buffer, donc
- * le prochain a ecrire). Plate sur la ligne du milieu tant qu'aucun vrai message Pitch Bend n'est arrive
- * (dpx.bend_curve_ok), avec un mot pour le dire plutot qu'une fausse courbe a zero muette. Purement visuel : ne
- * touche a aucun MIDI, aucun etat sequenceur, comme le reste de cet ecran. */
-static void draw_dpx_bend(void)
-{
-    const int32_t w = 240, h = 240 - 37, midy = h / 2, amp = h / 2 - 6;
-    uint32_t i;
-    cv_begin(w, h, C_BG);
-    cv_rect(0, midy, w, 1, C_INK);                               /* ligne zero : reperage visuel du "pas de bend" */
-    if (dpx.bend_curve_ok) {
-        int32_t step = w / (int32_t)(DPX_BEND_N - 1u);
-        if (step < 1)
-            step = 1;
-        for (i = 0; i + 1u < DPX_BEND_N; i++) {
-            int32_t x0 = (int32_t)i * step, x1 = (int32_t)(i + 1u) * step;
-            int32_t v0 = dpx.bend_curve[(dpx.bend_curve_pos + i) % DPX_BEND_N];
-            int32_t v1 = dpx.bend_curve[(dpx.bend_curve_pos + i + 1u) % DPX_BEND_N];
-            if (x1 >= w)
-                break;
-            cv_line(x0, midy - v0 * amp / 8192, x1, midy - v1 * amp / 8192, C_INK);
-        }
-    } else {
-        md_text(4, midy - 6, &MD_F3, 1u, "NO PITCH BEND RECEIVED YET", C_INK);
-    }
-    {
-        char b[20];
-        int32_t semis = ((int32_t)dpx.bend_val - 64) * 24 / 64;    /* -24..+24, meme plage que bendCurVal cote script */
-        str_cpy(b, dpx.bend_on ? "BEND  " : "BEND OFF", sizeof b);
-        if (dpx.bend_on)
-            fmt_int(b + str_len(b), semis);
-        md_text(4, 4, &MD_F3, 1u, b, C_INK);
-    }
-    cv_blit(0, 37);
-}
 /* the text a cell shows on the current page, or b[0]=0 for nothing (STEPS, or a step that has no value yet) */
 static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
 {
@@ -3076,11 +3035,12 @@ static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
         str_cpy(b, N_NOTE[(uint32_t)nn % 12u], sz);
         fmt_int(b + str_len(b), nn / 12 - 1);
         return;
-    case DPX_PG_GLIDE:                               /* the author's own request (2026-12-15, redrawn 2026-12-26
-                                                       * at his own request: "GLD"/"TIE" read as near-identical
-                                                       * filled squares at a glance) : no text here any more, draw_
-                                                       * dpx_bridge draws a diagonal ramp / a horizontal bar instead
-                                                       * (see its DPX_PG_GLIDE branch below) */
+    case DPX_PG_GLIDE:                               /* the author's own request (2026-12-15): at a glance, which
+                                                       * steps glide or tie into the next (dpx.steps[i].type) */
+        if (s->type == 2u)
+            str_cpy(b, "GLD", sz);
+        else if (s->type == 3u)
+            str_cpy(b, "TIE", sz);
         return;
     default: return;         /* VELO/GATE/CC A/B/C: no text, dpx_cell_bar below draws them as a bar instead */
     }
@@ -3144,160 +3104,94 @@ static void dpx_bridge_footer_text(char *foot, uint32_t footsz)
         str_cpy(foot, suffix, footsz);
     }
 }
-static void draw_dpx_bridge(void)
+/* 2026-12-30: a loop of 16 steps or less gets the whole graph (rows 34..205, the knobs' names below), two rows of tall cells from its first step (the ARP 1601's
+ * two rows); a longer one the 32 steps in four rows, as before */
+static uint32_t dpx_rows(void) { return dpx.loop_len && dpx.loop_len <= 16u ? 2u : 4u; }
+static void dpx_draw_cell(uint32_t pos, uint32_t i, uint32_t cur)  /* step i at place pos; painted when it changed (ui_dpx.c) */
 {
-    uint32_t i;
-    lcd_fill(0, 0, 240, 240, C_BG);
-    lcd_fill(0, 0, 240, 34, C_INK);
-    cv_oy = 0;                                          /* draw_text_box / md_text below leave the canvas in their
-                                                         * own state; md_text (via cv_rect) always draws into it, not
-                                                         * the LCD directly, so a cell's text needs its own cv_begin /
-                                                         * cycle, exactly like draw_text_box's one-shots do (a bug
-                                                         * found 2026-12-15: the first version called md_text with no
-                                                         * canvas of its own and nothing ever reached the screen) */
-    {   /* 2026-12-22 : nom du morceau + BPM promus en entete, sur deux lignes au lieu du pied d'ecran trop discret
-         * (demande de l'auteur) : ligne 1 le nom seul, en gros (echelle 2, comme avant pour dpx_bridge_footer_text,
-         * meme marge de securite) ; ligne 2 BPM/BEND/canal en petit, avec la page affichee dans le coin si le nom
-         * est present (sinon la page prend la grande ligne, rien a montrer en double) */
-        cv_begin(240, 34, C_INK);
-        if (rc_showing()) {                     /* the remote (dpx_remote.c): what a knob or button just did, 1.5 s */
-            md_text(4, 3, &MD_F3, 2, rc.val, C_BG);
-            md_text(4, 21, &MD_F3, 1u, rc.title, C_BG);
-        } else if (dpx.name[0]) {
-            char nm[DPX_NAME_LEN + 1u];
-            int32_t nlen;
-            str_cpy(nm, dpx.name, sizeof nm);
-            nlen = (int32_t)str_len(nm);
-            while (nlen > 0 && md_text_w(&MD_F3, 2, nm) > 232)
-                nm[--nlen] = 0;
-            md_text(4, 3, &MD_F3, 2, nm, C_BG);
-        } else {
-            md_text(4, 3, &MD_F3, 2, DPX_PG_NAME[dpx_bridge_page()], C_BG);
-        }
-        if (!rc_showing()) {
-            char line2[40];
-            line2[0] = 0;
-            if (dpx.root_ok) {                  /* 2026-12-25 (script 20.228, CC101): the key, first on the line */
-                str_cpy(line2, N_NOTE[dpx.root_pc % 12u], sizeof line2);
-                str_cpy(line2 + str_len(line2), "  ", sizeof line2 - str_len(line2));
-            }
-            fmt_int(line2 + str_len(line2), (int32_t)dpx.bpm);
-            str_cpy(line2 + str_len(line2), " BPM  ", sizeof line2 - str_len(line2));
-            str_cpy(line2 + str_len(line2), dpx.bend_on ? "BEND ON  CH" : "BEND OFF  CH", sizeof line2 - str_len(line2));
-            fmt_int(line2 + str_len(line2), (int32_t)dpx_bridge_channel() + 1);
-            md_text(4, 21, &MD_F3, 1u, line2, C_BG);
-            if (dpx.name[0]) {
-                int32_t tw = md_text_w(&MD_F3, 1u, DPX_PG_NAME[dpx_bridge_page()]);
-                md_text(236 - tw, 21, &MD_F3, 1u, DPX_PG_NAME[dpx_bridge_page()], C_BG);
-            }
-        }
-        cv_blit(0, 0);
+    cv_oy = 0;
+    uint32_t col = pos & 7u, row = pos >> 3, tall = dpx_rows() == 2u;
+    uint32_t h = tall ? 82u : 40u, x = col * 30u + 1u, y = 37u + row * (h + 2u), w = 28u;
+    const dpx_step_t *s = &dpx.steps[i];
+    uint32_t combo = dpx_bridge_page() == DPX_PG_STEPS;          /* 2026-12-22 : la vue STEPS montre desormais
+                                                                  * vitesse + gate + nom de note ensemble, au lieu
+                                                                  * d'une simple case pleine/vide (demande de
+                                                                  * l'auteur, d'apres sa maquette) ; les autres
+                                                                  * pages (NOTES/GLIDE/VELO/GATE/CC A/B/C)
+                                                                  * gardent leur rendu d'un seul champ par case */
+    uint32_t active = s->type != 0u;
+    uint16_t bg = C_BG, ink = C_INK;
+    char cell[8];
+    int32_t barv = combo ? -1 : dpx_cell_bar(i);
+    if (!combo)
+        dpx_cell_text(cell, sizeof cell, i);
+    if (!combo && barv < 0) {                       /* STEPS (hors combo, non atteint ci-dessus) et NOTES/GLIDE :
+                                                     * seule page encore a inverser fond/encre sur une case
+                                                     * active (2026-12-15) */
+        bg = (active != cur) ? C_INK : C_BG;
+        ink = (active != cur) ? C_BG : C_INK;
     }
-    if (dpx_bridge_page() == DPX_PG_BEND) {           /* 2026-12-26 : page dediee, voir draw_dpx_bend ci-dessus */
-        draw_dpx_bend();
-        return;
-    }
-    for (i = 0; i < DPX_STEPS; i++) {
-        uint32_t col = i & 7u, row = i >> 3;
-        uint32_t x = col * 30u + 1u, y = 37u + row * 49u + 1u, w = 28u, h = 47u;
-        uint32_t cur = i == dpx.cur_step;
-        const dpx_step_t *s = &dpx.steps[i];
-        uint32_t combo = dpx_bridge_page() == DPX_PG_STEPS;          /* 2026-12-22 : la vue STEPS montre desormais
-                                                                      * vitesse + gate + nom de note ensemble, au lieu
-                                                                      * d'une simple case pleine/vide (demande de
-                                                                      * l'auteur, d'apres sa maquette) ; les autres
-                                                                      * pages (NOTES/GLIDE/VELO/GATE/CC A/B/C)
-                                                                      * gardent leur rendu d'un seul champ par case */
-        uint32_t active = s->type != 0u;
-        if (dpx.loop_len) {                     /* 2026-12-25 (script 20.228, CC98/99): steps inside the loop get a
-                                                 * 2px bar in the gap under their cell, so the loop window shows at a
-                                                 * glance; nothing when an older script never sent the loop */
-            uint32_t rel = (i + DPX_STEPS - dpx.loop_start) % DPX_STEPS;
-            if (rel < dpx.loop_len)
-                lcd_fill(x, y + h, w, 2u, C_INK);
-        }
-        uint16_t bg = C_BG, ink = C_INK;
-        char cell[8];
-        int32_t barv = combo ? -1 : dpx_cell_bar(i);
-        if (!combo)
-            dpx_cell_text(cell, sizeof cell, i);
-        if (!combo && barv < 0) {                       /* STEPS (hors combo, non atteint ci-dessus) et NOTES/GLIDE :
-                                                         * seule page encore a inverser fond/encre sur une case
-                                                         * active (2026-12-15) */
-            bg = (active != cur) ? C_INK : C_BG;
-            ink = (active != cur) ? C_BG : C_INK;
-        }
-        cv_begin(w, h, bg);
-        if (combo) {
-            if (active) {                               /* barre de velocite : zone haute, alignee en bas, hauteur
-                                                         * proportionnelle (0-127) ; piste pointillee en dessous du
-                                                         * sommet pour voir la zone a vide, comme le VU-metre (gfx.c
-                                                         * cv_dither) */
-                int32_t vtop = 2, vbot = 25, vih = vbot - vtop;
-                int32_t bh = (int32_t)s->velocity * vih / 127;
-                if (vih - bh > 0)
-                    cv_dither(2, vtop, (int32_t)w - 4, vih - bh, ink);
-                if (bh > 0)
-                    cv_rect(2, vbot - bh, (int32_t)w - 4, bh, ink);
-                if (s->played) {                         /* nom de note, sous la barre */
-                    char nm[8];
-                    int32_t tw, nn = s->pitch;
-                    nm[0] = 0;
-                    str_cpy(nm, N_NOTE[(uint32_t)nn % 12u], sizeof nm);
-                    fmt_int(nm + str_len(nm), nn / 12 - 1);
-                    tw = md_text_w(&MD_F3, 1u, nm);
-                    md_text(((int32_t)w - tw) / 2, 28, &MD_F3, 1u, nm, ink);
-                }
-                {                                         /* trait de gate, en bas de case, largeur proportionnelle
-                                                           * (0-127), centre */
-                    int32_t gw = (int32_t)s->gate * ((int32_t)w - 6) / 127;
-                    if (gw > 0)
-                        cv_rect(((int32_t)w - gw) / 2, (int32_t)h - 4, gw, 2, ink);
-                }
+    cv_begin(w, h, bg);
+    if (combo) {
+        if (cur)                                    /* 2026-12-30: the playing step's foot is dark: its frame alone was hard to see */
+            cv_rect(0, (int32_t)h - 22, (int32_t)w, 22, ink);
+        if (active) {                               /* barre de velocite : zone haute, alignee en bas, hauteur
+                                                     * proportionnelle (0-127) ; piste pointillee en dessous du
+                                                     * sommet pour voir la zone a vide, comme le VU-metre (gfx.c
+                                                     * cv_dither) */
+            int32_t vtop = 2, vbot = (int32_t)h - 22, vih = vbot - vtop;
+            int32_t bh = (int32_t)s->velocity * vih / 127;
+            if (vih - bh > 0)
+                cv_dither(2, vtop, (int32_t)w - 4, vih - bh, ink);
+            if (bh > 0)
+                cv_rect(2, vbot - bh, (int32_t)w - 4, bh, ink);
+            if (s->played) {                         /* nom de note, sous la barre */
+                char nm[8];
+                int32_t tw, nn = s->pitch;
+                nm[0] = 0;
+                str_cpy(nm, N_NOTE[(uint32_t)nn % 12u], sizeof nm);
+                fmt_int(nm + str_len(nm), nn / 12 - 1);
+                tw = md_text_w(&MD_F3, 1u, nm);
+                md_text(((int32_t)w - tw) / 2, (int32_t)h - 19, &MD_F3, 1u, nm, cur ? bg : ink);
             }
-        } else if (barv >= 0) {                         /* a bar page (VELO/GATE/CC A/B/C) : rendu "fader", a la
-                                                         * demande de l'auteur (photo d'un ARP 1601 / AP16 Sequencer,
-                                                         * 2026-12-26) -- un rail fin et permanent plutot qu'un
-                                                         * simple remplissage qui grossit depuis le bas : plus pres
-                                                         * d'une vraie glissiere de synthe modulaire, et la position
-                                                         * du curseur se lit meme a une valeur tres basse (2026-12-15,
-                                                         * l'ancien remplissage etait presque invisible pres de 0) */
-            int32_t ih = (int32_t)h - 8, rail = (int32_t)w / 2 - 1;
-            int32_t cy = (int32_t)h - 4 - barv * ih / 127;        /* position du curseur, bas = 0, haut = 127 */
-            cv_dither(rail, 4, 2, (int32_t)h - 8, ink);           /* rail pointille : la glissiere a vide */
-            cv_rect(2, cy - 2, (int32_t)w - 4, 4, ink);           /* curseur plein, centre sur sa position */
-        } else if (dpx_bridge_page() == DPX_PG_GLIDE && s->type == 2u) {    /* GLIDE (2026-12-26, l'auteur : un
-                                                                            * mot "GLD" dans une case pleine se lit
-                                                                            * comme n'importe quel autre pas a l'oeil
-                                                                            * ; une rampe diagonale montante se lit
-                                                                            * tout de suite comme "glisse vers le pas
-                                                                            * suivant", sans lire de texte */
-            cv_line(5, (int32_t)h - 7, (int32_t)w - 6, 6, ink);
-            cv_line(5, (int32_t)h - 6, (int32_t)w - 6, 7, ink);     /* 2e trait collé : 1px est trop fin sur ce LCD */
-        } else if (dpx_bridge_page() == DPX_PG_GLIDE && s->type == 3u) {    /* TIE : une barre horizontale au milieu,
-                                                                            * la note se prolonge sans nouvelle
-                                                                            * attaque, plutot qu'un mot a lire */
-            cv_rect(4, (int32_t)h / 2 - 1, (int32_t)w - 8, 2, ink);
-        } else if (cell[0]) {
-            int32_t tw = md_text_w(&MD_F3, 1u, cell);
-            md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
+            {                                         /* trait de gate, en bas de case, largeur proportionnelle
+                                                       * (0-127), centre */
+                int32_t gw = (int32_t)s->gate * ((int32_t)w - 6) / 127;
+                if (gw > 0)
+                    cv_rect(((int32_t)w - gw) / 2, (int32_t)h - 4, gw, 2, cur ? bg : ink);
+            }
         }
-        {                                                   /* the frame, drawn last so it always shows over a bar
-                                                             * (2026-12-15): on the bar pages the chenillard used to
-                                                             * look like it "skipped" a step with a value, since its
-                                                             * only mark there (the active/cursor bg/ink swap above)
-                                                             * is overridden for those pages; a thicker frame on the
-                                                             * playing step, drawn after its bar, reads at any value
-                                                             * including a full one, on every page alike */
-            int32_t bt = cur ? 2 : 1;
-            cv_rect(0, 0, (int32_t)w, bt, C_INK);
-            cv_rect(0, (int32_t)h - bt, (int32_t)w, bt, C_INK);
-            cv_rect(0, 0, bt, (int32_t)h, C_INK);
-            cv_rect((int32_t)w - bt, 0, bt, (int32_t)h, C_INK);
-        }
-        cv_blit(x, y);
+    } else if (barv >= 0) {                         /* a bar page (VELO/GATE/CC A/B/C): the cell itself is
+                                                     * always the plain background, the bar (not the cell's
+                                                     * active/cursor state) is what's dark, and grows with the
+                                                     * value -- the STEPS-page active/cursor colouring the lines
+                                                     * above compute inverts that (2026-12-15, the author found
+                                                     * the first version backwards: a low value drew a mostly-
+                                                     * dark cell with a light notch, instead of a mostly-empty
+                                                     * one with a short dark bar) */
+        int32_t ih = (int32_t)h - 2, bh = barv * ih / 127;
+        if (bh > 0)
+            cv_rect(1, (int32_t)h - 1 - bh, (int32_t)w - 2, bh, ink);
+    } else if (cell[0]) {
+        int32_t tw = md_text_w(&MD_F3, 1u, cell);
+        md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
     }
+    {                                                   /* the frame, drawn last so it always shows over a bar
+                                                         * (2026-12-15): on the bar pages the chenillard used to
+                                                         * look like it "skipped" a step with a value, since its
+                                                         * only mark there (the active/cursor bg/ink swap above)
+                                                         * is overridden for those pages; a thicker frame on the
+                                                         * playing step, drawn after its bar, reads at any value
+                                                         * including a full one, on every page alike */
+        int32_t bt = cur ? 2 : 1;
+        cv_rect(0, 0, (int32_t)w, bt, C_INK);
+        cv_rect(0, (int32_t)h - bt, (int32_t)w, bt, C_INK);
+        cv_rect(0, 0, bt, (int32_t)h, C_INK);
+        cv_rect((int32_t)w - bt, 0, bt, (int32_t)h, C_INK);
+    }
+    cv_blit(x, y);
 }
+#include "ui_dpx.c"               /* the header, the BEND page, draw_dpx_bridge */
 
 /* inlined into fm1_main (main.c), as before M2: fm1_main then stays a function of its own, the shape H2 compares
  * with upstream (the boot sequence up to the fm1_main call) */

@@ -1,0 +1,28 @@
+FIRMWARE DATAPHYSIX POUR LE FM1
+
+MAINTENANT (sans le FM1)
+1. Double-clique FABRIQUER_FIRMWARE.command (clic droit > Ouvrir la premiere fois). Il sort DATAPHYSIX_FM1.fwsc.
+   En cas d'echec : garde fabrication.log, il dit ou ca s'est arrete.
+2. Sur https://www.m-vave.com/download telecharge M-UPGRADE et le firmware officiel FM-1 V15. Garde-les : c'est le
+   chemin du retour.
+
+LE JOUR OU LE FM1 ARRIVE, DANS CET ORDRE
+A tes risques : ce firmware n'a encore jamais tourne sur un vrai FM1. Au premier point qui ne se passe pas comme
+ecrit, arrete-toi et reviens au firmware officiel.
+1. Charge le FM1. Prends un cable USB de donnees, branche en direct sur le Mac (pas de hub).
+2. Reinstalle d'abord le firmware OFFICIEL avec M-UPGRADE. Tu sais alors que le retour marche avec ton cable et ton Mac.
+3. Ferme Logic et tout ce qui utilise le MIDI. Double-clique INSTALLER_SUR_LE_FM1.command, puis Install dans Chrome.
+   Ne debranche rien avant la fin.
+4. Le FM1 redemarre : le logo Hortator, puis l'ecran DATAPHYSIX, « ATTENTE LOGIC ».
+   Laisse-le tourner 30 secondes avant de l'eteindre (deux arrets trop rapides de suite sont pris pour des plantages).
+5. Tout de suite, refais une fois l'etape 3 : cela prouve qu'on peut remettre a jour depuis notre firmware.
+   Si ca echoue, reviens au firmware officiel pendant que l'appareil marche encore.
+6. Demarrage de secours : eteins, tiens SEQ et rallume. L'ecran doit dire SAFE START. Eteins pour en sortir.
+
+DANS LOGIC
+Le meme branchement qu'avec le simulateur : la ou tu avais mis le bus IAC, mets le port « Hortator ». Le canal MIDI de
+sortie de la piste reste sur « Any » (« Tous ») pour que le canal 16 arrive a l'ecran.
+
+SUR L'ECRAN DATAPHYSIX
+GLO + SEQ tenus : la boite a rythmes, et retour. SELECT : les pages. Les touches blanches suivent les pas.
+Si l'appareil ne demarre plus : source/docs/RECOVERY.md (depuis un Mac, sans materiel en plus dans la plupart des cas).

@@ -69,6 +69,9 @@
 #include "enc.c"           /* the knobs: upstream 1.1.5's decoder (#126) on the scan's frames (led_dim.c hook) */
 #include "panel.c"
 #include "pages.c"
+#ifndef DPX_BOOT
+#define DPX_BOOT 1           /* power on on the DATAPHYSIX screen (ui.c dpx_power_on) */
+#endif
 #include "ui.c"
 #include "ui_draw.c"
 #include "ui_menu.c"

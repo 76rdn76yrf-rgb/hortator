@@ -195,3 +195,11 @@ principe se transpose : les pages à barre (VELO, GATE, CC A/B/C) dessinaient un
 depuis le bas de la case -- à peine visible pour une valeur basse. Remplacé par un rail pointillé permanent
 (`cv_dither`, toute la hauteur de la case) plus un curseur plein centré sur sa position (`cy`), comme une vraie
 glissière : la position se lit même près de 0, et ça ressemble davantage à un fader qu'à un simple VU-mètre.
+
+## 2026-12-30 : page BEND, machine PLAYER, écran allégé (script 20.247)
+
+- `firmware/src/ui_dpx.c` (nouveau) : en-tête, page BEND, choix de ce qui est repeint. `dpx_bridge.c` : CC50 à 63.
+  `dpx_remote.c` : machine PLAYER (canal 16 CC111, 113, 114 ; canal 12 CC47, 54, 55) et commandes du BEND (canal 7).
+- Testé : 4 suites sur ordinateur (contrôle mémoire compris), page du simulateur dans un vrai Chrome alimentée par le flux
+  produit par le script. Rien sur un vrai FM-1 ; `.fwsc` toujours pas compilé.
+- `build/` est suivi par git : ne pas le committer, le lanceur de l'auteur le reconstruit et `git pull` refuserait.

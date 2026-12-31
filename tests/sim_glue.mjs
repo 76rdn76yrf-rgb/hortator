@@ -650,12 +650,12 @@ test('DATAPHYSIX bridge: every CC of the script\'s BRIDGE_CC table reaches the f
   const got = [];
   const midi = onCC(m => got.push(`${m.ch}:${m.cc}`));
   const cc = (status, n) => midi({ data: [status, n, 64] });
-  const table = [79, ...Array.from({ length: 20 }, (_, i) => 80 + i), 101, 102, 103, 104, 105, 106, 107,
+  const table = [...Array.from({ length: 14 }, (_, i) => 50 + i), 79, ...Array.from({ length: 20 }, (_, i) => 80 + i), 101, 102, 103, 104, 105, 106, 107,
     ...Array.from({ length: 12 }, (_, i) => 108 + i)];
   for (const n of table) cc(0xBF, n);
   assert.deepEqual(got, table.map(n => `15:${n}`));
   got.length = 0;
-  cc(0xBF, 78); cc(0xB7, 108); cc(0x9F, 108); cc(0xBA, 100);   // below the range, channel 8, a note, CC100 off channel 16
+  cc(0xBF, 49); cc(0xB7, 108); cc(0x9F, 108); cc(0xBA, 100);   // below the range, channel 8, a note, CC100 off channel 16
   assert.deepEqual(got, []);
 });
 
@@ -668,7 +668,7 @@ test('DATAPHYSIX remote: with the bridge screen open the keys come out as MIDI; 
   sim.btn(B_GLO, false); sim.btn(B_SEQ, false); run(sim, 2048);
   sim.key(7, true); run(sim, 1024); sim.key(7, false); run(sim, 1024);
   tap(sim, B_FX);
-  assert.deepEqual(sim.midiOut(), [[0x90, 60, 100], [0x80, 60, 0], [0xBB, 112, 127], [0xBB, 112, 0]]);
+  assert.deepEqual(sim.midiOut(), [[0xBB, 119, 127], [0xBB, 119, 0], [0x90, 60, 100], [0x80, 60, 0], [0xBB, 112, 127], [0xBB, 112, 0]]);
   assert.equal(pickOut({ name: 'IAC 1' }, 'IAC 1'), null);
   assert.equal(pickOut({ name: 'IAC 2' }, 'IAC 1').name, 'IAC 2');
 });

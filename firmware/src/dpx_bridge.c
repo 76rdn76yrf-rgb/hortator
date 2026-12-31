@@ -10,6 +10,14 @@
  *   - SONG (2026-12-22, script 20.224, songShortName()/bridgeSongFeedback()): CC80-95, one ASCII character each
  *     (space-padded to DPX_NAME_LEN by the script, so trailing spaces here are real data, not an artefact -- the
  *     UI trims them for display), CC96/97 the current tempo, high/low byte base 128 (hi*128+lo).
+ *   - BEND SHAPE (2026-12-30, script 20.247): the whole phrase, sent ahead of being played, so the BEND page can draw
+ *     the pattern and not only the present value: CC50 start (length in half beats), 51 anchor (point = value * 8),
+ *     52 one point (0-127, 64 = no bend; the next one follows it), 53 end: what came is now the shape shown (1 BEND,
+ *     2 LFO PITCH); 54/55 the position in the phrase (14 bits); 56 bend range in semitones; 57 mode (0 nothing,
+ *     1 BEND, 2 LFO, 3 freehand; + 8 the next phrase is ready); 62/63 the phrase's height, its largest bend in tenths of a
+ *     semitone (the points are scaled to it, so a drift of 1 semitone is as sharp as a dive of 24); 58 amplitude; 59 length (0 auto, 1 2 4 8 bars).
+ *     CC116 used to come out as 0, 64 or 127 only (a units bug in the script): fixed there, same version.
+ *   - CHORD (script 20.247): CC60 the root (0-11, 127 none), CC61 the quality of the PLAYER's current chord.
  * This file only turns those CC into a small state struct (dpx_bridge_t) that a UI screen can read and draw; it does
  * not draw anything itself except the footer line added for SONG/BPM (ui_draw.c draw_dpx_bridge, see
  * docs/dpx_bridge/PLAN.md) and never touches audio or the sequencer's own state: the FM-1 keeps doing whatever it
@@ -20,22 +28,12 @@
 
 #define DPX_STEPS 32u
 #define DPX_NAME_LEN 16u
+#define DPX_PTS 96u                                /* the BEND phrase as the script sends it: 96 points */
 
 /* the bridge screen's pages (ui_input.c dpx_panel turns ui.dpx_page with SELECT; ui_draw.c draw_dpx_bridge reads it,
  * 2026-12-15, at the author's request for a per-field view like yesterday's iPhone bridge page's tabs) */
-enum { DPX_PG_STEPS, DPX_PG_NOTES, DPX_PG_GLIDE, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC,
-       DPX_PG_BEND,              /* 2026-12-26 (l'auteur) : retour visuel de la courbe de BEND, ajoutee en derniere
-                                  * page pour ne pas decaler l'ordre des pages existantes (tests host compris) */
+enum { DPX_PG_STEPS, DPX_PG_BEND, DPX_PG_NOTES, DPX_PG_GLIDE, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC,
        DPX_PG_COUNT };
-
-#define DPX_BEND_N 60u           /* 2026-12-26 (l'auteur: "oui je voudrais la vraie courbe") : longueur
-                                  * du ring buffer de la VRAIE courbe de Pitch Bend (ui_draw.c draw_dpx_bend), lu
-                                  * par dpx_bridge_pb() ci-dessous a chaque message MIDI 0xEn reel (statut Pitch
-                                  * Bend, seq.c midi_block) -- remplace l'historique base sur CC116/bend_val
-                                  * (l'ancien DPX_BEND_HIST) : ce CC ne porte qu'un resume (etat marche/arret +
-                                  * quel generateur), jamais la courbe reellement jouee, puisque cette courbe
-                                  * n'a jamais ete encodee dans un CC. CC116/117/118 restent decodes plus bas pour
-                                  * le texte du bandeau (BEND ON/OFF), inchange. */
 
 typedef struct {
     uint8_t type;          /* 0 off, 1 note, 2 glide, 3 tie (decoded from the 0/42/85/127 encoding) */
@@ -48,18 +46,24 @@ typedef struct {
     uint8_t gate;
 } dpx_step_t;
 
+/* CC64 + n: a position (0..) for the lists and switches, 0..127 for the three densities and SURPRISE */
+enum { DM_M_STYLE, DM_M_BASS, DM_M_DENS, NW_M_STYLE, NW_M_BASS, NW_M_DENS, PL_M_PLAYER, PL_M_FOLLOW, PL_M_LEAD, DPX_M_HOLD,
+       DPX_M_LIVE, BD_M_SURP, BD_M_AUTO, DPX_NMACH };
 typedef struct {
     dpx_step_t steps[DPX_STEPS];
     uint8_t cur_step;          /* last CC108: the playing cursor, advances even on a silent/disabled step */
     uint8_t edit_step;         /* last CC119: which step an edit packet (120-126) refers to */
     uint8_t bend_val, bend_style, bend_on;
-    int16_t bend_curve[DPX_BEND_N];   /* 2026-12-26 : vraie valeur de Pitch Bend (-8192..8191, 0 = centre), un
-                                       * echantillon par message MIDI 0xEn reel (dpx_bridge_pb), ring buffer :
-                                       * bend_curve_pos = index du plus ANCIEN (= prochaine case a ecrire) ;
-                                       * draw_dpx_bend (ui_draw.c) lit du plus ancien au plus recent */
-    uint8_t bend_curve_pos;
-    uint8_t bend_curve_ok;             /* 0 tant qu'aucun vrai message Pitch Bend n'est arrive (courbe plate mais
-                                       * honnete plutot qu'un "pas de donnees" silencieux) */
+    uint8_t shape[DPX_PTS], shape_rx[DPX_PTS];     /* the phrase shown / the one coming in (swapped by CC53) */
+    uint8_t shape_i, shape_kind;                    /* where the next point goes; 0 no shape yet, 1 BEND, 2 LFO PITCH */
+    uint8_t len2, len2_rx;                          /* the phrase's length in half beats, shown / coming in */
+    uint8_t ph_hi;
+    uint16_t peak, peak_rx;                         /* the height of the shape, tenths of a semitone */
+    uint16_t phase;                                 /* the position in the phrase, 0..16383 (CC54/55) */
+    uint32_t phase_n;                               /* counts the positions received: the screen times them itself */
+    uint8_t bend_seen;                              /* CC116 has arrived (0 is a real value: all the way down) */
+    uint8_t range, mode, amp, lensel;               /* CC56..59 */
+    uint8_t chord_r, chord_q;                       /* CC60 + 1 (0 none), CC61 */
     uint8_t name_raw[DPX_NAME_LEN];   /* CC80-95 as received, one byte per position, space (32) until set */
     char name[DPX_NAME_LEN + 1u];    /* name_raw with trailing spaces trimmed and a terminator added, recomputed
                                       * by dpx_name_trim on every CC80-95 (dpx_bridge.c keeps this in sync so
@@ -70,10 +74,14 @@ typedef struct {
     uint8_t loop_len;           /* last CC99, loop length in steps (1-32); 0 = not received yet (older script) */
     uint8_t root_pc;            /* last CC101, current root note 0-11 (C..B); root_ok says whether it has arrived */
     uint8_t root_ok;
-    uint32_t rx_count;         /* diagnostics: packets accepted on channel 16 since boot */
+    uint32_t rx_count;         /* the steps received (CC108): the UI times them (dpx_remote.c rc_running) */
+    uint8_t mach[DPX_NMACH];   /* 2026-12-30 (script 20.249): CC64..76, where the remote's settings really stand (enum below) */
+    uint16_t mach_ok;          /* bit n: CC64 + n has arrived */
+    uint32_t mach_n;           /* counts them: the UI takes them over (dpx_remote.c rc_take) */
 } dpx_bridge_t;
 
 static dpx_bridge_t dpx;
+static uint32_t dpx_heard;     /* bridge CCs taken since power-on, any channel watched: 0 = Logic has not answered yet */
 
 /* the channel this bridge listens to, 0-indexed (8..15 = MIDI channels 9..16): several DATAPHYSIX instances can run
  * in Logic at once, each on its own dedicated bridge channel over the same wire (2026-12-15, at the author's
@@ -108,6 +116,7 @@ static void dpx_bridge_clear(void)                 /* wipe the displayed step/be
                                                      * part of dpx, so it survives this untouched */
 {
     dpx = (dpx_bridge_t){0};
+    dpx_heard = 0;
 }
 
 static void dpx_bridge_set_channel(uint32_t idx)   /* idx 0..7 -> channel 9..16, absolute (not relative like
@@ -196,6 +205,28 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
         return 1;
     }
     switch (cc) {
+    case 50: dpx.len2_rx = (uint8_t)v; dpx.shape_i = 0; return 1;
+    case 51: dpx.shape_i = (uint8_t)(v * 8u < DPX_PTS ? v * 8u : 0u); return 1;
+    case 52: if (dpx.shape_i < DPX_PTS) dpx.shape_rx[dpx.shape_i++] = (uint8_t)v; return 1;
+    case 53: {                                      /* the phrase begins: its shape is the one shown from now on */
+        uint32_t i;
+        for (i = 0; i < DPX_PTS; i++)
+            dpx.shape[i] = dpx.shape_rx[i];
+        dpx.len2 = dpx.len2_rx ? dpx.len2_rx : 8u;
+        dpx.shape_kind = (uint8_t)v;
+        dpx.peak = dpx.peak_rx;
+        return 1;
+    }
+    case 54: dpx.ph_hi = (uint8_t)v; return 1;
+    case 55: dpx.phase = (uint16_t)(dpx.ph_hi * 128u + v); dpx.phase_n++; return 1;
+    case 56: dpx.range = (uint8_t)v; return 1;
+    case 57: dpx.mode = (uint8_t)v; return 1;
+    case 58: dpx.amp = (uint8_t)v; return 1;
+    case 59: dpx.lensel = (uint8_t)v; return 1;
+    case 62: dpx.peak_rx = (uint16_t)(v * 128u); return 1;
+    case 63: dpx.peak_rx = (uint16_t)((dpx.peak_rx & 0x3F80u) | v); return 1;
+    case 60: dpx.chord_r = (uint8_t)(v < 12u ? v + 1u : 0u); return 1;
+    case 61: dpx.chord_q = (uint8_t)v; return 1;
     case 96: dpx.bpm_hi = (uint8_t)v; return 1;                       /* 2026-12-22: BPM high byte */
     case 97: dpx.bpm = (uint16_t)(dpx.bpm_hi * 128u + v); return 1;   /* 2026-12-22: BPM low byte, completes it */
     case 98: dpx.loop_start = (uint8_t)(v % DPX_STEPS); return 1;      /* 2026-12-25 (script 20.228, never decoded */
@@ -223,8 +254,7 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     case 113: dpx.steps[dpx.cur_step].cc_a = (uint8_t)v; return 1;
     case 114: dpx.steps[dpx.cur_step].cc_b = (uint8_t)v; return 1;
     case 115: dpx.steps[dpx.cur_step].cc_c = (uint8_t)v; return 1;
-    case 116: dpx.bend_val = (uint8_t)v; return 1;        /* resume seulement (bandeau BEND ON/OFF) ; la
-                                                          * vraie courbe vient de dpx_bridge_pb(), pas d'ici */
+    case 116: dpx.bend_val = (uint8_t)v; dpx.bend_seen = 1u; return 1;
     case 117: dpx.bend_style = (uint8_t)v; return 1;
     case 118: dpx.bend_on = v ? 1u : 0u; return 1;
     case 119: dpx.edit_step = (uint8_t)(v % DPX_STEPS); return 1;
@@ -235,7 +265,14 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
     case 124: dpx.steps[dpx.cur_step].gate = (uint8_t)v; return 1;
     case 125: dpx.steps[dpx.edit_step].gate = (uint8_t)v; return 1;
     case 126: dpx.steps[dpx.edit_step].type = dpx_decode_type(v); return 1;
-    default: return 0;      /* channel 16 but not a DATAPHYSIX CC: let it fall through as before */
+    default:
+        if (cc >= 64u && cc < 64u + DPX_NMACH) {
+            dpx.mach[cc - 64u] = (uint8_t)v;
+            dpx.mach_ok |= (uint16_t)(1u << (cc - 64u));
+            dpx.mach_n++;
+            return 1;
+        }
+        return 0;           /* channel 16 but not a DATAPHYSIX CC: let it fall through as before */
     }
 }
 
@@ -274,20 +311,8 @@ static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
             return 1;
         }
     }
-    return ch == dpx_bridge_channel() ? dpx_bridge_cc(cc, v) : 0;
-}
-
-/* called from seq.c's midi_block() for a real Pitch Bend message (status 0xEn), on ANY channel (2026-12-26, a
- * l'auteur: "oui je voudrais la vraie courbe"): le generateur de bend du script envoie son vrai Pitch Bend sur
- * bendCh() (DATAPHYSIX_ROTO_CONTROL.js, par defaut OUT_CH, le canal de sortie du synthe -- different du canal
- * dedie du bridge, choisi independamment par l'auteur sur chaque projet), donc le limiter a dpx_bridge_channel()
- * comme pour les CC le rendrait muet des qu'un projet change de canal de sortie. L'accepter sur tout canal est
- * sans risque ici (contrairement a CC100/127 ci-dessus) : un vrai Pitch Bend n'a pas d'autre sens dans ce firmware,
- * rien ne peut le confondre avec autre chose. lsb/msb dans l'ordre du fil MIDI (comme d1, d2 dans seq.c). */
-static void dpx_bridge_pb(uint32_t lsb, uint32_t msb)
-{
-    int16_t v = (int16_t)(((msb & 0x7Fu) << 7) | (lsb & 0x7Fu)) - 8192; /* 14 bits, centre : 0 = pas de bend */
-    dpx.bend_curve[dpx.bend_curve_pos] = v;
-    dpx.bend_curve_pos = (uint8_t)((dpx.bend_curve_pos + 1u) % DPX_BEND_N);
-    dpx.bend_curve_ok = 1u;
+    if (ch != dpx_bridge_channel() || !dpx_bridge_cc(cc, v))
+        return 0;
+    dpx_heard++;
+    return 1;
 }
