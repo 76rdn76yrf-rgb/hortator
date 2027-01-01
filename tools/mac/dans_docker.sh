@@ -53,10 +53,14 @@ echo "sommes de controle justes"
 dire "4/5 Fabrication"
 cd "$SRC"
 export JIELI_TOOLCHAIN=$O/toolchain AC79_SDK=$O/sdk JIELI_DOCKER=0 DRUM_PACKAGE=1 PYTHONDONTWRITEBYTECODE=1
-rm -f build/felucca-UNTESTED.fwsc
-python3 tools/build.py || stop "la fabrication s'est arretee sur une verification (ci-dessus). Aucun fichier n'est sorti."
+# --release X.Y (identite FM-1_9XY, pour que M-UPGRADE accepte : voir FABRIQUER_FIRMWARE.command) change aussi le nom
+# du paquet, felucca-X.Y-UNTESTED.fwsc au lieu de felucca-UNTESTED.fwsc
+PKG="build/felucca-UNTESTED.fwsc"; [ -n "${DPX_RELEASE:-}" ] && PKG="build/felucca-$DPX_RELEASE-UNTESTED.fwsc"
+rm -f "$PKG"
+python3 tools/build.py ${DPX_RELEASE:+--release "$DPX_RELEASE"} ||
+    stop "la fabrication s'est arretee sur une verification (ci-dessus). Aucun fichier n'est sorti."
 
 dire "5/5 Resultat"
-[ -s build/felucca-UNTESTED.fwsc ] || stop "pas de fichier .fwsc"
-cp build/felucca-UNTESTED.fwsc "$FM1/DATAPHYSIX_FM1.fwsc"
+[ -s "$PKG" ] || stop "pas de fichier .fwsc ($PKG)"
+cp "$PKG" "$FM1/DATAPHYSIX_FM1.fwsc"
 ( cd "$FM1" && ls -l DATAPHYSIX_FM1.fwsc | awk '{print $5 " octets"}' && sha256sum DATAPHYSIX_FM1.fwsc )

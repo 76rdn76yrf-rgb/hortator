@@ -24,7 +24,14 @@ if ! docker info >/dev/null 2>&1; then
 fi
 mkdir -p outils_jieli
 echo "Le premier lancement telecharge les outils du fabricant de la puce : ca peut etre long."; echo
-docker run --rm --platform linux/amd64 -v "$ICI":/fm1 -v "$SRC":/fm1/source -w /fm1 python:3.12-slim-bookworm \
+# Identite du paquet (tools/build.py --release X.Y => FM-1_9XY) : sans --release c'est toujours FM-1_900, comme le
+# firmware OFFICIEL, et M-UPGRADE refuse de charger un fichier dont l'identite est deja celle installee sur le FM1.
+# On la fait donc changer a chaque fabrication (nombre de commits du depot, modulo 100) pour que ce ne soit jamais
+# ni 900 (l'officiel) ni la derniere identite qu'on vient d'installer.
+N=$(cd "$SRC" && git rev-list --count HEAD 2>/dev/null); [ -n "$N" ] || N=1
+N=$((N % 100)); [ "$N" -eq 0 ] && N=1
+DPX_RELEASE=$(printf '%d.%d' $((N / 10)) $((N % 10)))
+docker run --rm --platform linux/amd64 -e DPX_RELEASE="$DPX_RELEASE" -v "$ICI":/fm1 -v "$SRC":/fm1/source -w /fm1 python:3.12-slim-bookworm \
     bash /fm1/source/tools/mac/dans_docker.sh 2>&1 | tee -a "$LOG"
 rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] && [ -f DATAPHYSIX_FM1.fwsc ] || fin "ECHEC. Rien n'a ete envoye au FM1. Donne-moi le fichier fabrication.log (dans ce dossier)."
