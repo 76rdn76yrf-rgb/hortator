@@ -5,6 +5,11 @@ released yet are listed under Unreleased.
 
 ## Unreleased
 
+- **DATAPHYSIX remote: ALGORITHM turns the SCALE** (channel 11 CC81, the script's own SCALE potard, 20.182: MAJOR,
+  NATMINOR, MELMINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYDIEN, LOCRIAN, PENTAMAJ, PENTAMIN, DIM W-H, DIM H-W, DBLHARM),
+  shown big at the top left like every other knob's position. The remote's internal send queue widened from 16 to 32
+  bits (channel, CC and value each their own field) since the old BEND/PLAYER channel flags had no spare bit for a
+  third channel.
 - **The FM-1 starts on the DATAPHYSIX screen.** GLO + SEQ held goes to the drum machine, and back. It asks the script for its
   state every 2 s until something answers (10 times for each time the cable is plugged in) and says ATTENTE LOGIC
   meanwhile. Safe start (SEQ held at power-on) is unchanged. `DPX_BOOT=0` builds the firmware that starts on TRACKS.

@@ -1348,7 +1348,8 @@ static void ui_input(void)
                                                          * simultaneous instances it listens to (2026-12-15, at the
                                                          * author's request: one encoder each, so switching pages
                                                          * never switches the monitored sequence by accident);
-                                                         * the keys,
+                                                         * ALGORITHM turns the SCALE (2027-01-01, canal 11 CC81,
+                                                         * script 20.182); the keys,
                                                          * KNOB 1..4, OCT-/+ and FX SCL ENV LFO EDIT ARP are
                                                          * DATAPHYSIX's remote control (dpx_remote.c) */
         static void (*const act[NB])(void) = {[B_FX] = rc_gen, [B_SCL] = rc_gen_bass, [B_ENV] = rc_hold,
@@ -1376,6 +1377,8 @@ static void ui_input(void)
             rc.t_sync = fm1_ms;
             rc_push(RC_CC_SYNC);                    /* another sequence: ask it for everything (2026-12-30) */
         }
+        if ((s = panel_enc(EN_ALGO)) != 0)
+            rc_scale(s);
         for (b = 0; b < 4u; b++)
             if ((s = panel_enc(EN_K1 + b)) != 0)
                 rc_knob(b, s);
