@@ -3018,7 +3018,7 @@ static void draw_columns(void)
  * this function itself has not been seen on a screen, real or simulated (no pixel-level test). */
 static const char *const DPX_PG_NAME[DPX_PG_COUNT] = {
     "DPX STEPS", "DPX BEND", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C",
-    "DPX ACCORDS"
+    "DPX ACCORDS", "DPX GAMME", "DPX GEN"
 };
 /* the text a cell shows on the current page, or b[0]=0 for nothing (STEPS, or a step that has no value yet) */
 static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)

@@ -34,6 +34,10 @@
  * 2026-12-15, at the author's request for a per-field view like yesterday's iPhone bridge page's tabs) */
 enum { DPX_PG_STEPS, DPX_PG_BEND, DPX_PG_NOTES, DPX_PG_GLIDE, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC,
        DPX_PG_ACCORDS,     /* 2027-01-01 (script 20.253): HARMO / ACCOMPAGNEMENT, canal 8 fixe, voir dpx_acc_t below */
+       DPX_PG_GAMME,       /* 2027-01-02 (script 20.254): nom de la gamme/maqam en cours, canal 8 fixe aussi, voir
+                            * dpx_gamme_t below -- la racine elle-meme reste lue sur le pont principal (dpx.root_pc) */
+       DPX_PG_GEN,         /* 2027-01-02 (script 20.254): les 5 generateurs (DM/NW/ORIENT/JOUEUR/MATH), canal 8 fixe,
+                            * voir dpx_gen_t below */
        DPX_PG_COUNT };
 
 typedef struct {
@@ -130,6 +134,68 @@ static int dpx_acc_cc(uint32_t cc, uint32_t v)   /* channel already checked by t
         dpx_acc_trim(dpx_acc.chord, dpx_acc.chord_raw, DPX_ACC_CHORD_LEN);
         dpx_acc.rx_count++;
         return 1;
+    }
+    return 0;
+}
+
+/* GAMME (2027-01-02, script 20.254, bridgeGammeFeedback): the name of the scale actually in force -- already
+ * MAQAM-priority-resolved by the script's currentScaleName(), so nothing here has to know about MAQAM vs SCALE at
+ * all, just display the string it gets. Same fixed channel 8 as ACCORDS (DPX_ACC_CH), same reasoning for being its
+ * own tiny struct outside dpx_bridge_t (never cleared by dpx_bridge_clear(), not tied to which of the 8 sequencer
+ * instances the main bridge currently shows). The root note is NOT resent here: it is already on the main bridge
+ * (CC101, dpx.root_pc / dpx.root_ok) and is reused as-is for display. */
+#define DPX_GAMME_NAME_LEN 16u
+typedef struct {
+    uint8_t name_raw[DPX_GAMME_NAME_LEN];
+    char name[DPX_GAMME_NAME_LEN + 1u];
+    uint32_t rx_count;
+} dpx_gamme_t;
+static dpx_gamme_t dpx_gamme;
+
+static int dpx_gamme_cc(uint32_t cc, uint32_t v)   /* channel already checked by the caller (DPX_ACC_CH), CC95-110 */
+{
+    if (cc >= 95u && cc <= 110u) {
+        dpx_gamme.name_raw[cc - 95u] = (uint8_t)v;
+        dpx_acc_trim(dpx_gamme.name, dpx_gamme.name_raw, DPX_GAMME_NAME_LEN);
+        dpx_gamme.rx_count++;
+        return 1;
+    }
+    return 0;
+}
+
+/* GENERATEURS (2027-01-02, script 20.254, bridgeGenFeedback): the five layers the author actually toggles on/off to
+ * add a generative part over the sequence (DM, NW, ORIENT, JOUEUR, MATH/MELODIC MATH), each a 12-char ASCII name
+ * ("-" when off) plus an on/off byte -- same fixed channel 8, same struct-outside-dpx_bridge_t reasoning as ACCORDS
+ * and GAMME above. ORIENT's on/off byte is the one exception: not a plain 0/127 flag but 2 independent bits
+ * (bit0 = rhythm, bit1 = basse), since the author can run either half alone. */
+#define DPX_GEN_NAME_LEN 12u
+#define DPX_GEN_N 5u
+enum { DPX_GEN_DM, DPX_GEN_NW, DPX_GEN_ORIENT, DPX_GEN_JOUEUR, DPX_GEN_MATH };
+typedef struct {
+    uint8_t name_raw[DPX_GEN_N][DPX_GEN_NAME_LEN];
+    char name[DPX_GEN_N][DPX_GEN_NAME_LEN + 1u];
+    uint8_t on[DPX_GEN_N];       /* plain 0/127 for DM/NW/JOUEUR/MATH; for ORIENT, bit0 rhythm, bit1 basse (0-3) */
+    uint32_t rx_count;
+} dpx_gen_t;
+static dpx_gen_t dpx_gen;
+
+static int dpx_gen_cc(uint32_t cc, uint32_t v)     /* channel already checked by the caller (DPX_ACC_CH), CC30-94 */
+{
+    static const uint8_t name_lo[DPX_GEN_N] = { 30u, 43u, 56u, 69u, 82u };   /* first name CC of each layer */
+    static const uint8_t on_cc[DPX_GEN_N]   = { 42u, 55u, 68u, 81u, 94u };   /* that layer's on/off CC */
+    uint32_t i;
+    for (i = 0; i < DPX_GEN_N; i++) {
+        if (cc >= name_lo[i] && cc < name_lo[i] + DPX_GEN_NAME_LEN) {
+            dpx_gen.name_raw[i][cc - name_lo[i]] = (uint8_t)v;
+            dpx_acc_trim(dpx_gen.name[i], dpx_gen.name_raw[i], DPX_GEN_NAME_LEN);
+            dpx_gen.rx_count++;
+            return 1;
+        }
+        if (cc == on_cc[i]) {
+            dpx_gen.on[i] = (uint8_t)(i == DPX_GEN_ORIENT ? v & 3u : (v ? 1u : 0u));
+            dpx_gen.rx_count++;
+            return 1;
+        }
     }
     return 0;
 }
@@ -349,12 +415,17 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
  * `continue`), 0 otherwise. */
 static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
 {
-    if (ch == DPX_ACC_CH)                               /* channel 8 only, fixed, regardless of dpx_bridge_channel()
-                                                         * and of whichever page is shown: the ACCORDS feed is
-                                                         * always decoded, even when the ACCORDS page is not the
+    if (ch == DPX_ACC_CH) {                             /* channel 8 only, fixed, regardless of dpx_bridge_channel()
+                                                         * and of whichever page is shown: the ACCORDS/GAMME/GEN
+                                                         * feeds are always decoded, even when their page is not the
                                                          * one on screen, same as the chord box in dpx_header
                                                          * already works for CC60/61 on channel 16 */
-        return dpx_acc_cc(cc, v);
+        if (dpx_acc_cc(cc, v))
+            return 1;
+        if (dpx_gamme_cc(cc, v))
+            return 1;
+        return dpx_gen_cc(cc, v);
+    }
     if (ch == 15u) {                                    /* channel 16 only, regardless of dpx_bridge_channel() */
         if (cc == 127u) {
             dpx_bridge_set_channel((v * 7u + 63u) / 127u);   /* 2026-12-25: rounded, not truncated: an 8-step

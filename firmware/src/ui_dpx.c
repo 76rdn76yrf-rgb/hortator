@@ -387,6 +387,11 @@ static void dpx_acc_line(int32_t y, uint32_t h, const char *s, int32_t scmax)
 #define DPX_FACE_CX (BG_W - DPX_FACE_R - 6)
 #define DPX_FACE_CY (DPX_FACE_R + 6)
 #define DPX_ACC_REACT_MS 550u
+/* generalised (2027-01-02) so GAMME and GENERATEURS can use the same icon in the same corner: nothing about this
+ * function is ACCORDS-specific (it was only ever kept static for scope, never because of what it draws), so it
+ * moves to file scope unchanged but for the name -- same signature, same three behaviours (ambient blink, wink +
+ * bigger smile while react is true, no drift logic at all here: the one page with HOLD still does its own drift by
+ * just moving cx before calling this, as dpx_acc_draw already does). */
 static void dpx_acc_face(int32_t cx, int32_t cy, int32_t r, uint32_t react)
 {
     int32_t dxe = r / 2, eye_y = -r / 4, k, mw = react ? r - 3 : r - 6, my = react ? r / 3 : r / 2;
@@ -443,6 +448,83 @@ static void dpx_acc_draw(void)
     }
     cv_blit(0, BG_Y);
 }
+/* GAMME (2027-01-02, script 20.254, bridgeGammeFeedback, dpx_gamme_t in dpx_bridge.c): just two things worth
+ * reading at a glance -- the root (reused from the main bridge's CC101, dpx.root_pc/root_ok: the script does not
+ * resend it on this feed) and the scale/maqam name, which is the thing that actually changes and is worth the most
+ * room, same priority as the chord on ACCORDS. Reacts (wink + bigger smile) when the name changes; no HOLD concept
+ * here, so no drift -- the face just sits still but for blink/react, per the task's own instruction not to invent
+ * drift where nothing is waited on. */
+static void dpx_gamme_draw(void)
+{
+    static char last_name[24];
+    static uint32_t react_t;
+    char name[24];
+    uint32_t react;
+    cv_begin((uint32_t)BG_W, (uint32_t)BG_H, C_BG);
+    cv_oy = 0;
+    if (!dpx_gamme.rx_count) {
+        dpx_acc_line(BG_H / 2 - 12, 24, "ATTENTE CANAL 8", 3);
+        str_cpy(last_name, "", sizeof last_name);
+    } else {
+        str_cpy(name, dpx_gamme.name[0] ? dpx_gamme.name : "-", sizeof name);
+        if (!str_eq(name, last_name)) {
+            str_cpy(last_name, name, sizeof last_name);
+            react_t = fm1_ms;
+        }
+        react = fm1_ms - react_t < DPX_ACC_REACT_MS;
+        dpx_acc_linew(2, 22, (uint32_t)(BG_W - 2 * DPX_FACE_R - 10),
+                      dpx.root_ok ? N_NOTE[dpx.root_pc % 12u] : "?", 3);      /* ligne 1 : la racine (pont principal) */
+        dpx_acc_line(30, (uint32_t)BG_H - 30, name, 10);                      /* la gamme / le maqam : le plus grand */
+        dpx_acc_face(DPX_FACE_CX, DPX_FACE_CY, DPX_FACE_R, react);
+    }
+    cv_blit(0, BG_Y);
+}
+/* GENERATEURS (2027-01-02, script 20.254, bridgeGenFeedback, dpx_gen_t in dpx_bridge.c): the 5 layers the author
+ * toggles on/off to add a generative part over the sequence, one compact line each -- the tightest of the three
+ * text pages (5 lines + the reserved smiley corner in the same ~228x172 box), so each line picks its own biggest
+ * fitting scale independently (dpx_acc_fit per line, not one scale forced across all five: some names are much
+ * longer than others and a global scale would waste room on the short ones). Reacts when ANY layer's on/off state
+ * or style name changes (the one thing worth a glance here, same spirit as "the chord changed" on ACCORDS). */
+static void dpx_gen_draw(void)
+{
+    static const char *const LBL[DPX_GEN_N] = { "DM", "NW", "ORIENT", "JOUEUR", "MATH" };
+    static uint32_t last_sig, react_t;
+    uint32_t i, sig = 0, react;
+    int32_t lh = (int32_t)BG_H / (int32_t)DPX_GEN_N, y;
+    char line[28];
+    cv_begin((uint32_t)BG_W, (uint32_t)BG_H, C_BG);
+    cv_oy = 0;
+    if (!dpx_gen.rx_count) {
+        dpx_acc_line(BG_H / 2 - 12, 24, "ATTENTE CANAL 8", 3);
+        return;
+    }
+    for (i = 0; i < DPX_GEN_N; i++)
+        sig = dpx_mix(sig, str_hash(i, dpx_gen.name[i]) ^ ((uint32_t)dpx_gen.on[i] << 24));
+    if (sig != last_sig) {
+        last_sig = sig;
+        react_t = fm1_ms;
+    }
+    react = fm1_ms - react_t < DPX_ACC_REACT_MS;
+    for (i = 0, y = 0; i < DPX_GEN_N; i++, y += lh) {
+        const char *onoff = i == DPX_GEN_ORIENT
+                                 ? (dpx_gen.on[i] == 3u ? "RY+BA" : dpx_gen.on[i] == 2u ? "BA" : dpx_gen.on[i] == 1u ? "RY" : "-")
+                                 : (dpx_gen.on[i] ? "ON" : "-");
+        uint32_t maxw = (uint32_t)BG_W;
+        line[0] = 0;
+        str_cpy(line, LBL[i], sizeof line);
+        str_cpy(line + str_len(line), " ", sizeof line - str_len(line));
+        str_cpy(line + str_len(line), onoff, sizeof line - str_len(line));
+        if (dpx_gen.on[i] && dpx_gen.name[i][0] && !str_eq(dpx_gen.name[i], "-")) {
+            str_cpy(line + str_len(line), " ", sizeof line - str_len(line));
+            str_cpy(line + str_len(line), dpx_gen.name[i], sizeof line - str_len(line));
+        }
+        if (i == 0u)
+            maxw = (uint32_t)(BG_W - 2 * DPX_FACE_R - 10);       /* leave the smiley's corner clear, line 1 only */
+        dpx_acc_linew(y, (uint32_t)lh, maxw, line, 3);
+    }
+    dpx_acc_face(DPX_FACE_CX, DPX_FACE_CY, DPX_FACE_R, react);
+    cv_blit(0, BG_Y);
+}
 /* 2026-12-30: only what changed is painted again. The first version cleared the whole screen every frame: it would have
  * flickered on the real LCD, and painted 32 cells for the one that moved */
 static void draw_dpx_bridge(void)
@@ -493,6 +575,17 @@ static void draw_dpx_bridge(void)
             return;
         t_acc = fm1_ms;
         dpx_acc_draw();
+        return;
+    }
+    if (p == DPX_PG_GAMME || p == DPX_PG_GEN) {
+        static uint32_t t_gg;                       /* same reason as ACCORDS above: the smiley animates on its own */
+        if (!all && fm1_ms - t_gg < 1000u / DPX_FPS)
+            return;
+        t_gg = fm1_ms;
+        if (p == DPX_PG_GAMME)
+            dpx_gamme_draw();
+        else
+            dpx_gen_draw();
         return;
     }
     sig = dpx.loop_len | (uint32_t)dpx.loop_start << 8;
