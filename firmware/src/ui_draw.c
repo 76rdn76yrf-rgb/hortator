@@ -3032,15 +3032,19 @@ static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)
         if (!s->played)                             /* set only by a real PLAY packet (CC109): dpx_bridge.c */
             return;
         nn = s->pitch;
-        str_cpy(b, N_NOTE[(uint32_t)nn % 12u], sz);
-        fmt_int(b + str_len(b), nn / 12 - 1);
+        str_cpy(b, N_NOTE[(uint32_t)nn % 12u], sz);  /* 2027-01-01: the octave number dropped (the author's
+                                                      * request), so the note letter alone can be drawn much
+                                                      * bigger in dpx_draw_cell -- a chord or scale run reads by
+                                                      * letter at a glance, the octave was the part he never read */
         return;
     case DPX_PG_GLIDE:                               /* the author's own request (2026-12-15): at a glance, which
-                                                       * steps glide or tie into the next (dpx.steps[i].type) */
+                                                       * steps glide or tie into the next (dpx.steps[i].type);
+                                                       * 2027-01-01: down to one letter each (was "GLD"/"TIE"), so
+                                                       * dpx_draw_cell can size it like the note letter above */
         if (s->type == 2u)
-            str_cpy(b, "GLD", sz);
+            str_cpy(b, "G", sz);
         else if (s->type == 3u)
-            str_cpy(b, "TIE", sz);
+            str_cpy(b, "T", sz);
         return;
     default: return;         /* VELO/GATE/CC A/B/C: no text, dpx_cell_bar below draws them as a bar instead */
     }
@@ -3172,9 +3176,16 @@ static void dpx_draw_cell(uint32_t pos, uint32_t i, uint32_t cur)  /* step i at 
         int32_t ih = (int32_t)h - 2, bh = barv * ih / 127;
         if (bh > 0)
             cv_rect(1, (int32_t)h - 1 - bh, (int32_t)w - 2, bh, ink);
-    } else if (cell[0]) {
-        int32_t tw = md_text_w(&MD_F3, 1u, cell);
-        md_text(((int32_t)w - tw) / 2, (int32_t)h / 2 - 3, &MD_F3, 1u, cell, ink);
+    } else if (cell[0]) {                           /* NOTES / GLIDE (2027-01-01, the author's request): was a
+                                                     * fixed, barely-readable 1x scale (the MD font is 3x5 native);
+                                                     * now the biggest scale that still fits the case, so the
+                                                     * letter (note name with no octave, or G/T) fills it */
+        int32_t sc, tw;
+        for (sc = 10; sc > 1 && (md_text_w(&MD_F3, (uint32_t)sc, cell) > (int32_t)w - 4 ||
+                                  (int32_t)MD_F3.h * sc > (int32_t)h - 6); sc--)
+            ;
+        tw = md_text_w(&MD_F3, (uint32_t)sc, cell);
+        md_text(((int32_t)w - tw) / 2, ((int32_t)h - (int32_t)MD_F3.h * sc) / 2, &MD_F3, (uint32_t)sc, cell, ink);
     }
     {                                                   /* the frame, drawn last so it always shows over a bar
                                                          * (2026-12-15): on the bar pages the chenillard used to
