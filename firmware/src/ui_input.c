@@ -240,6 +240,15 @@ static void ui_leds(void)
         uint32_t m = rc_leds(fm1_in.notes);
         for (k = 0; k < FM1_NCOL; k++)
             nl[k] = 0;
+        /* 2027-01-01: every button this screen reads is kept lit, steady, so its printed name stays readable (the
+         * author could not tell which button was which with no light behind the label); GLO + SEQ too, to close the
+         * screen. ENV / ARP / PLAY / OCT- / OCT+ still carry their own state on top (rc_hold, the machine, etc.) */
+        led_put(nl, panel.btn[B_FX], 1);
+        led_put(nl, panel.btn[B_SCL], 1);
+        led_put(nl, panel.btn[B_LFO], 1);
+        led_put(nl, panel.btn[B_EDIT], 1);
+        led_put(nl, panel.btn[B_GLO], 1);
+        led_put(nl, panel.btn[B_SEQ], 1);
         led_put(nl, panel.btn[B_PLAY], song.playing ? ((song.tick / 64u) & 1u) == 0u : rc_running());
         led_put(nl, panel.btn[B_ENV], rc_bend_page() ? dpx.bend_on : rc.mach == RC_PL ? rc.live : rc.hold);
         led_put(nl, panel.btn[B_ARP], rc.mach == RC_NW || (rc.mach == RC_PL && ((fm1_ms / 200u) & 1u)));
