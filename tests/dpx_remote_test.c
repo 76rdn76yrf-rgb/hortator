@@ -98,6 +98,15 @@ int main(void)
     for (i = 0; i < 8u; i++) ok &= (rc_step(i, 8) * 7u + 63u) / 127u == i;
     check("every position reads back as itself, rounded as the script does", ok);
 
+    sim_enc(EN_ALGO, 1); run_ms(30); take();
+    check("ALGORITHM: SCALE, position 1 (channel 11 CC81)", mn == 1u && got(0, 0xBA, 81, 11));
+    for (i = 0; i < 20u; i++) { sim_enc(EN_ALGO, 1); run_ms(20); }
+    take();
+    check("... stops at the 13th (127)", rc.scale == 12u && m[mn - 1u] == (0xBAu << 16 | 81u << 8 | 127u));
+    for (i = 0; i < 20u; i++) { sim_enc(EN_ALGO, -1); run_ms(20); }
+    take();
+    check("... and back down to the 1st (0, MAJOR)", rc.scale == 0u && m[mn - 1u] == (0xBAu << 16 | 81u << 8 | 0u));
+
     tap(B_ARP); take();
     check("ARP: the NW machine, nothing sent", rc.mach == 1u && mn == 0u);
     push_test("FX: GEN NW (CC28)", B_FX, 28);

@@ -8,6 +8,13 @@
  *   KNOB 1..4    ROOT, STYLE, BASS, DENSITY of the current machine
  *   FX           GEN            SCL    GEN BASS      ENV    HOLD (lit while on)
  *   LFO          RESET          EDIT   UNDO          ARP    the machine: DM (dark) / NW (lit)
+ *   ALGORITHM    SCALE (canal 11 CC81, script 20.182: MAJOR/NATMINOR/MELMINOR/DORIAN/PHRYGIAN/LYDIAN/MIXOLYDIEN/
+ *                LOCRIAN/PENTAMAJ/PENTAMIN/DIM W-H/DIM H-W/DBLHARM). Not the script's MAQAM (a separate potard);
+ *                no FORCE SCALE QUANTIZE toggle here, same as the script's own SCALE knob alone.
+ *
+ * 2027-01-01: the queue (rc.q) widened from a 16-bit cc<<8|v|flag pair to a 32-bit ch<<16|cc<<8|v, since the old
+ * bit-7/bit-15 flag scheme (RC_BENDCH, RC_PLCH) had no spare bit for a 4th channel; both macros keep their names
+ * but now hold a plain 0-indexed channel number, and a 3rd one, RC_SCLCH (channel 11), was added for SCALE.
  *
  * 2026-12-30: ARP now turns through three machines, DM, NW and PLAYER (script 20.247: an accompaniment on channel 2
  * that the sequence follows). In PLAYER: KNOB 2 the player (OFF first), KNOB 3 how channel 1 follows (FIXE, PARALLELE,
@@ -49,6 +56,12 @@ static const char *const RC_BASS[2][8] = {
     {"CROCHES", "OCTAVES", "DISCO", "MORODER", "KRAFTWERK", "THE MODEL", "GALOP", "ALEA"}};
 static const char *const RC_ROOT[16] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
                                         "C+", "C#+", "D+", "D#+"};
+/* the script's SCALE potard (canal 11 CC81, 20.182): western/pentatonic/symmetric scales only */
+#define RC_NSCALE 13u
+static const char *const RC_SCALE[RC_NSCALE] = {"MAJOR", "NATMINOR", "MELMINOR", "DORIAN", "PHRYGIAN", "LYDIAN",
+                                                "MIXOLYDIEN", "LOCRIAN", "PENTAMAJ", "PENTAMIN", "DIM W-H",
+                                                "DIM H-W", "DBLHARM"};
+#define RC_CC_SCALE 81u
 /* per machine: STYLE, BASS, DENSITY, GEN, GEN BASS; for both: ROOT, HOLD, RESET, UNDO */
 static const uint8_t RC_CC[2][5] = {{104, 105, 106, 112, 113}, {33, 34, 35, 28, 29}};
 enum { RC_STYLE, RC_BASSE, RC_DENS, RC_GEN, RC_GENB };
@@ -57,9 +70,12 @@ enum { RC_STYLE, RC_BASSE, RC_DENS, RC_GEN, RC_GENB };
 #define RC_CC_RESET 115u
 #define RC_CC_UNDO 116u
 #define RC_CH_CTL 11u                               /* 0-indexed: channel 12 */
-/* a queue entry: cc << 8 | value, and in bit 7 / bit 15 the channel (12, or 7 for the bend, or 16 for the player) */
-#define RC_BENDCH 0x0080u                           /* channel 7 */
-#define RC_PLCH 0x8000u                             /* channel 16 */
+/* a queue entry: channel << 16 | cc << 8 | value (2027-01-01: widened from a 16-bit cc<<8|v|flag pair, which had
+ * no spare bit left for a 4th channel; RC_BENDCH/RC_PLCH keep their old names as channel numbers instead of flags,
+ * so every existing call site that passes them still compiles unchanged) */
+#define RC_BENDCH 6u                                 /* channel 7 */
+#define RC_PLCH 15u                                  /* channel 16 */
+#define RC_SCLCH 10u                                 /* channel 11 (the script's SCALE/MAQAM, 20.182) */
 #define RC_CC_SYNC 119u                             /* channel 12: "send me everything", the screen has just opened */
 #define RC_CH_KEYS 0u                               /* channel 1 */
 #define RC_KEY0 53                                  /* the lowest key, F3 (C4 = 60, as the FM-1 prints them) */
@@ -69,10 +85,10 @@ static struct {
     volatile uint8_t on;                            /* the UI writes: the bridge screen is open */
     volatile int8_t oct;                            /* the UI writes, the ISR reads at a press */
     uint8_t note[27];                               /* ISR: the note each held key started + 1, 0 none */
-    uint16_t q[RC_Q];                               /* cc << 8 | value: the UI writes at w, the ISR reads at r */
+    uint32_t q[RC_Q];                               /* ch << 16 | cc << 8 | value: the UI writes at w, the ISR reads at r */
     volatile uint32_t w, r;
     uint32_t drops;
-    uint8_t mach, hold, root;                       /* the UI's from here on */
+    uint8_t mach, hold, root, scale;                /* the UI's from here on */
     uint8_t style[RC_NMACH], bass[2], dens[2];
     uint8_t follow, lead, live;                     /* PLAYER */
     uint8_t bstyle, bamp, blen, bsurp, bauto;       /* BEND page */
@@ -111,8 +127,7 @@ static uint32_t rc_keys(uint32_t cur, uint32_t ch)
     while (rc.r != rc.w) {
         uint32_t e = rc.q[rc.r % RC_Q];
         rc.r++;
-        rc_send(0x0Bu | (0xB0u | ((e & RC_PLCH) ? 15u : (e & RC_BENDCH) ? 6u : RC_CH_CTL)) << 8 | ((e >> 8) & 0x7Fu) << 16 |
-                (e & 0x7Fu) << 24);
+        rc_send(0x0Bu | (0xB0u | ((e >> 16) & 0x1Fu)) << 8 | ((e >> 8) & 0x7Fu) << 16 | (e & 0x7Fu) << 24);
     }
     if (!ch)
         return ch;
@@ -137,7 +152,7 @@ static uint32_t rc_keys(uint32_t cur, uint32_t ch)
 }
 
 /* ---- the UI ---- */
-static void rc_ccx(uint32_t cc, uint32_t v, uint32_t chbits)
+static void rc_ccx(uint32_t cc, uint32_t v, uint32_t ch)    /* ch: a 0-indexed MIDI channel */
 {
     uint32_t w = rc.w;
     if (w - rc.r >= RC_Q) {
@@ -146,12 +161,12 @@ static void rc_ccx(uint32_t cc, uint32_t v, uint32_t chbits)
     }
     if (cc != RC_CC_SYNC)
         rc.tloc = fm1_ms | 1u;
-    rc.q[w % RC_Q] = (uint16_t)((cc & 0x7Fu) << 8 | (v & 0x7Fu) | chbits);
+    rc.q[w % RC_Q] = (ch & 0x1Fu) << 16 | (cc & 0x7Fu) << 8 | (v & 0x7Fu);
     RING_PUBLISH();
     rc.w = w + 1u;
 }
-static void rc_cc(uint32_t cc, uint32_t v) { rc_ccx(cc, v, 0); }
-static void rc_pushx(uint32_t cc, uint32_t chbits) { rc_ccx(cc, 127u, chbits); rc_ccx(cc, 0u, chbits); }
+static void rc_cc(uint32_t cc, uint32_t v) { rc_ccx(cc, v, RC_CH_CTL); }
+static void rc_pushx(uint32_t cc, uint32_t ch) { rc_ccx(cc, 127u, ch); rc_ccx(cc, 0u, ch); }
 static void rc_push(uint32_t cc)                    /* a Roto push button: 127, then 0 (the script arms on the edge) */
 {
     rc_cc(cc, 127u);
@@ -336,6 +351,12 @@ static void rc_knob(uint32_t k, int32_t d)          /* k 0..3 = KNOB 1..4; d det
         str_cpy(b + str_len(b), "%", 2);
         rc_show_m("DENSITE ", b);
     }
+}
+static void rc_scale(int32_t d)                     /* ALGORITHM: the scale (script's SCALE potard, canal 11 CC81) */
+{
+    rc.scale = rc_move(rc.scale, d, RC_NSCALE - 1);
+    rc_ccx(RC_CC_SCALE, rc_step(rc.scale, RC_NSCALE), RC_SCLCH);
+    rc_show("SCALE", RC_SCALE[rc.scale]);
 }
 static void rc_octave(int32_t d)
 {
