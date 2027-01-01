@@ -3180,12 +3180,30 @@ static void dpx_draw_cell(uint32_t pos, uint32_t i, uint32_t cur)  /* step i at 
                                                      * fixed, barely-readable 1x scale (the MD font is 3x5 native);
                                                      * now the biggest scale that still fits the case, so the
                                                      * letter (note name with no octave, or G/T) fills it */
-        int32_t sc, tw;
-        for (sc = 10; sc > 1 && (md_text_w(&MD_F3, (uint32_t)sc, cell) > (int32_t)w - 4 ||
+        uint32_t sharp = cell[1] == '#';             /* 2027-01-01, the author's 2nd request: a sharp ("C#") used
+                                                     * to size itself down to fit both characters at once, so it
+                                                     * read visibly smaller than a natural letter. Only the
+                                                     * letter (cell[0]) is sized and drawn here now -- same scale
+                                                     * a natural gets -- and the '#' itself is a small mark tucked
+                                                     * below it, never shrinking the letter. */
+        char big[2];
+        int32_t sc, tw, ty;
+        big[0] = cell[0]; big[1] = 0;
+        for (sc = 10; sc > 1 && (md_text_w(&MD_F3, (uint32_t)sc, big) > (int32_t)w - 4 ||
                                   (int32_t)MD_F3.h * sc > (int32_t)h - 6); sc--)
             ;
-        tw = md_text_w(&MD_F3, (uint32_t)sc, cell);
-        md_text(((int32_t)w - tw) / 2, ((int32_t)h - (int32_t)MD_F3.h * sc) / 2, &MD_F3, (uint32_t)sc, cell, ink);
+        tw = md_text_w(&MD_F3, (uint32_t)sc, big);
+        /* a natural stays centered in the case as before; a sharp sits near the top instead, freeing the space
+         * below it for its own "#", still at the very same letter scale */
+        ty = sharp ? 2 : ((int32_t)h - (int32_t)MD_F3.h * sc) / 2;
+        md_text(((int32_t)w - tw) / 2, ty, &MD_F3, (uint32_t)sc, big, ink);
+        if (sharp) {
+            int32_t avail = (int32_t)h - (ty + (int32_t)MD_F3.h * sc) - 2, ssc = 1, stw;
+            while (ssc < sc && (int32_t)MD_F3.h * (ssc + 1) <= avail)
+                ssc++;
+            stw = md_text_w(&MD_F3, (uint32_t)ssc, "#");
+            md_text(((int32_t)w - stw) / 2, ty + (int32_t)MD_F3.h * sc + 1, &MD_F3, (uint32_t)ssc, "#", ink);
+        }
     }
     {                                                   /* the frame, drawn last so it always shows over a bar
                                                          * (2026-12-15): on the bar pages the chenillard used to
