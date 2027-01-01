@@ -3017,7 +3017,8 @@ static void draw_columns(void)
  * feeds it (tests/dpx_bridge_test.c) and the chord / toggle / page switch (tests/sim_dpx_test.c, simulator only);
  * this function itself has not been seen on a screen, real or simulated (no pixel-level test). */
 static const char *const DPX_PG_NAME[DPX_PG_COUNT] = {
-    "DPX STEPS", "DPX BEND", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C"
+    "DPX STEPS", "DPX BEND", "DPX NOTES", "DPX GLIDE", "DPX VELO", "DPX GATE", "DPX CC A", "DPX CC B", "DPX CC C",
+    "DPX ACCORDS"
 };
 /* the text a cell shows on the current page, or b[0]=0 for nothing (STEPS, or a step that has no value yet) */
 static void dpx_cell_text(char *b, uint32_t sz, uint32_t i)

@@ -191,7 +191,7 @@ int main(void)
 
     sim_enc(EN_SELECT, -1);
     run_ms(20);
-    check("SELECT turned back past STEPS: wraps to CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
+    check("SELECT turned back past STEPS: wraps to ACCORDS (the last page)", dpx_bridge_page() == DPX_PG_ACCORDS);
 
     sim_btn(B_GLO, 0);                  /* a toggle (2026-12-15): letting go of either button on its own leaves the
                                           * screen exactly as it was, so it can stay up while he plays */
@@ -250,13 +250,13 @@ int main(void)
      * does NOT clear the displayed steps (only the field shown changes, not which sequence). */
     sim_dpx_cc(10u, 100, 127);                           /* channel 11, NOT 16: the LED chase's own CC + channel,
                                                            * value 127 (step "ON") -- must be ignored now */
-    check("CC100 on channel 11 (not 16) is ignored", dpx_bridge_page() == DPX_PG_CCC);   /* unchanged from above */
+    check("CC100 on channel 11 (not 16) is ignored", dpx_bridge_page() == DPX_PG_ACCORDS);   /* unchanged from above */
     sim_dpx_cc(12u, 100, 0);                             /* channel 13, NOT 16: RANDOM CC A/B/C's own channel */
-    check("CC100 on channel 13 (not 16) is ignored", dpx_bridge_page() == DPX_PG_CCC);   /* unchanged from above */
+    check("CC100 on channel 13 (not 16) is ignored", dpx_bridge_page() == DPX_PG_ACCORDS);   /* unchanged from above */
     sim_dpx_cc(15u, 100, 0); sim_dpx_cc(15u, 100, 0);                             /* channel 16: index 0, STEPS */
     check("CC100 on channel 16, value 0: STEPS", dpx_bridge_page() == DPX_PG_STEPS);
-    sim_dpx_cc(15u, 100, 127); sim_dpx_cc(15u, 100, 127);                           /* channel 16: index 7, the last page */
-    check("CC100 on channel 16, value 127: CC C (the last page)", dpx_bridge_page() == DPX_PG_CCC);
+    sim_dpx_cc(15u, 100, 127); sim_dpx_cc(15u, 100, 127);                           /* channel 16: index 9, the last page */
+    check("CC100 on channel 16, value 127: ACCORDS (the last page)", dpx_bridge_page() == DPX_PG_ACCORDS);
     sim_dpx_cc(15u, 100, 64); sim_dpx_cc(15u, 100, 64);                            /* channel 16: a mid-range value */
     check("CC100 mid-value: a middle page", dpx_bridge_page() == (64u * (DPX_PG_COUNT - 1u) + 63u) / 127u);
     check("CC100 never touched the channel", dpx_bridge_channel() == 15u);

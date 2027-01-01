@@ -341,6 +341,56 @@ static uint32_t dpx_header_sig(void)
         h = str_hash(str_hash(h, rc.title), rc.val);
     return h;
 }
+/* ACCORDS (2027-01-01, script 20.253, canal 8 fixe, dpx_acc_t in dpx_bridge.c): a full, text-only page, deliberately
+ * not the step grid -- there is no per-step data here, just which engine is running, its bank/style, the chord, and
+ * HOLD. The author's one hard rule for this page ("il faut que tout soit super lisible, pas de tout petits
+ * caracteres illisible"): every line is drawn at the biggest scale that still fits the width, the same auto-fit
+ * technique just proven on the NOTES page (ui_draw.c dpx_draw_cell) -- never a fixed small scale. The chord, the
+ * thing the author is actually watching evolve in real time, gets by far the most room. */
+static int32_t dpx_acc_fit(const md_font_t *f, char *line, uint32_t maxw, uint32_t maxh, int32_t scmax)
+{                                                    /* biggest whole scale 1..scmax that fits maxw x maxh; never 0 */
+    int32_t sc;
+    for (sc = scmax; sc > 1 && (md_text_w(f, (uint32_t)sc, line) > (int32_t)maxw ||
+                                (int32_t)f->h * sc > (int32_t)maxh); sc--)
+        ;
+    return sc;
+}
+static void dpx_acc_line(int32_t y, uint32_t h, const char *s, int32_t scmax)
+{
+    char b[24];
+    int32_t sc, tw;
+    str_cpy(b, s, sizeof b);
+    sc = dpx_acc_fit(&MD_F3, b, (uint32_t)BG_W, h, scmax);
+    tw = md_text_w(&MD_F3, (uint32_t)sc, b);
+    md_text(BG_X0 + (BG_W - tw) / 2, y + ((int32_t)h - MD_F3.h * sc) / 2, &MD_F3, (uint32_t)sc, b, C_INK);
+}
+static uint32_t dpx_acc_sig(void)
+{
+    uint32_t h = str_hash(str_hash(3u, dpx_acc.name), dpx_acc.chord);
+    return dpx_mix(h, dpx_acc.mode | (uint32_t)dpx_acc.hold << 8 | (uint32_t)(dpx_acc.rx_count != 0u) << 9);
+}
+static void dpx_acc_draw(void)
+{
+    static const char *const MODE_NAME[3] = {"(ARRETE)", "HARMO", "ACCOMPAGNEMENT"};
+    char style[24], chord[24];
+    cv_begin((uint32_t)BG_W, (uint32_t)BG_H, C_BG);
+    cv_oy = 0;
+    if (!dpx_acc.rx_count) {
+        dpx_acc_line(BG_H / 2 - 12, 24, "ATTENTE CANAL 8", 3);
+    } else {
+        uint32_t mode = dpx_acc.mode > 2u ? 0u : dpx_acc.mode;
+        str_cpy(style, dpx_acc.name[0] ? dpx_acc.name : "-", sizeof style);
+        str_cpy(chord, dpx_acc.chord[0] ? dpx_acc.chord : "-", sizeof chord);
+        dpx_acc_line(2, 22, MODE_NAME[mode], 3);                     /* ligne 1 : moteur actif */
+        if (mode) {
+            dpx_acc_line(26, 26, style, 3);                          /* ligne 2 : banque / style */
+            dpx_acc_line(54, (uint32_t)BG_H - 54 - (dpx_acc.hold ? 22u : 0u), chord, 10);  /* accord : le plus grand */
+            if (dpx_acc.hold)
+                dpx_acc_line(BG_H - 22, 20, "HOLD", 3);
+        }
+    }
+    cv_blit(0, BG_Y);
+}
 /* 2026-12-30: only what changed is painted again. The first version cleared the whole screen every frame: it would have
  * flickered on the real LCD, and painted 32 cells for the one that moved */
 static void draw_dpx_bridge(void)
@@ -382,6 +432,15 @@ static void draw_dpx_bridge(void)
         speed = v - vlast;
         vlast = v;
         dpx_bend_graph(ph, v, speed, live);
+        return;
+    }
+    if (p == DPX_PG_ACCORDS) {
+        static uint32_t accsig;
+        sig = dpx_acc_sig();
+        if (all || sig != accsig) {
+            accsig = sig;
+            dpx_acc_draw();
+        }
         return;
     }
     sig = dpx.loop_len | (uint32_t)dpx.loop_start << 8;

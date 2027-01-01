@@ -217,20 +217,20 @@ int main(void)
             tab &= dpx_bridge_channel() == 9u + i;
         }
         check("SELECT: 8 knob positions -> channels 9..16", chan);
-        check("SELECT: 9 knob positions -> the 9 pages (confirmed twice each)", page);
+        check("SELECT: DPX_PG_COUNT knob positions -> all the pages (confirmed twice each)", page);
         check("SELECT: the S1 script's table -> channels 10..15", tab);
     }
 
     /* 17) 2026-12-25 (the author's report): a lone, one-off CC100 (the S1's continuous "LFO" knob firing a single
-     * stray value at Play's step 1 and at Stop, always landing on DPX_PG_CCC) must NOT move the displayed page --
+     * stray value at Play's step 1 and at Stop, always landing on the last page) must NOT move the displayed page --
      * only a value confirmed by a second, matching CC100 does (case 16 above). A later unrelated knob turn (a
      * different target page) must not retroactively confirm the old stray value either. */
     {
         dpx_bridge_cc_any(15, 100, 0);                      /* settle on STEPS, confirmed */
         dpx_bridge_cc_any(15, 100, 0);
         check("STRAY CC100: starts on STEPS", dpx_bridge_page() == DPX_PG_STEPS);
-        dpx_bridge_cc_any(15, 100, 127);                    /* one stray value worth DPX_PG_CCC, alone */
-        check("STRAY CC100: a single CCC value does not switch the page", dpx_bridge_page() == DPX_PG_STEPS);
+        dpx_bridge_cc_any(15, 100, 127);                    /* one stray value worth the last page, alone */
+        check("STRAY CC100: a single last-page value does not switch the page", dpx_bridge_page() == DPX_PG_STEPS);
         dpx_bridge_cc_any(15, 100, 42);                     /* a different, unrelated value arrives right after */
         check("STRAY CC100: a different value right after still doesn't switch", dpx_bridge_page() == DPX_PG_STEPS);
         dpx_bridge_cc_any(15, 100, 42);                      /* now that value repeats: a real turn, confirmed */

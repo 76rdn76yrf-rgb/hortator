@@ -33,6 +33,7 @@
 /* the bridge screen's pages (ui_input.c dpx_panel turns ui.dpx_page with SELECT; ui_draw.c draw_dpx_bridge reads it,
  * 2026-12-15, at the author's request for a per-field view like yesterday's iPhone bridge page's tabs) */
 enum { DPX_PG_STEPS, DPX_PG_BEND, DPX_PG_NOTES, DPX_PG_GLIDE, DPX_PG_VELO, DPX_PG_GATE, DPX_PG_CCA, DPX_PG_CCB, DPX_PG_CCC,
+       DPX_PG_ACCORDS,     /* 2027-01-01 (script 20.253): HARMO / ACCOMPAGNEMENT, canal 8 fixe, voir dpx_acc_t below */
        DPX_PG_COUNT };
 
 typedef struct {
@@ -79,6 +80,59 @@ typedef struct {
     uint16_t mach_ok;          /* bit n: CC64 + n has arrived */
     uint32_t mach_n;           /* counts them: the UI takes them over (dpx_remote.c rc_take) */
 } dpx_bridge_t;
+
+/* ACCORDS (2027-01-01, script 20.253, bridgeAccordsFeedback): the FM-1's ACCORDS page. Received on a FIXED
+ * channel (9 here, 0-indexed: MIDI channel 8) regardless of dpx_bridge_channel() -- it always follows the FIRST
+ * sequencer (the one on the main bridge, channel 16), never whichever of the 8 instances the bridge channel
+ * selector currently shows. For that reason it is its own struct, separate from dpx_bridge_t, and dpx_bridge_clear
+ * (called on a channel switch) never touches it: switching which sequencer's steps are on screen must not blank
+ * the ACCORDS page, which isn't about that sequencer at all. Names arrive as plain ASCII text from the script
+ * (CC2-17 the bank/style name, CC18-25 the chord), not a numeric code: no quality table to keep in sync with
+ * DATAPHYSIX_ROTO_CONTROL.js here, unlike PLAYER_KNOB/BEND_STYLES/JOUEUR_NAMES (dpx_remote.c). */
+#define DPX_ACC_CH 7u                 /* MIDI channel 8, 0-indexed, fixed: never the selectable dpx_bridge_channel() */
+#define DPX_ACC_NAME_LEN 16u
+#define DPX_ACC_CHORD_LEN 8u
+typedef struct {
+    uint8_t mode;                      /* last CC0: 0 none, 1 HARMO, 2 ACCOMPAGNEMENT */
+    uint8_t hold;                      /* last CC1: 0/127 */
+    uint8_t name_raw[DPX_ACC_NAME_LEN];
+    char name[DPX_ACC_NAME_LEN + 1u];
+    uint8_t chord_raw[DPX_ACC_CHORD_LEN];
+    char chord[DPX_ACC_CHORD_LEN + 1u];
+    uint32_t rx_count;                  /* anything at all received on this channel yet (0 = Logic hasn't sent) */
+} dpx_acc_t;
+static dpx_acc_t dpx_acc;
+
+static void dpx_acc_trim(char *dst, const uint8_t *raw, uint32_t len)  /* same cleanup as dpx_name_trim, generalised:
+                                                                        * non-printable -> space, trailing spaces cut */
+{
+    uint32_t i, n = 0u;
+    for (i = 0; i < len; i++) {
+        uint8_t c = raw[i];
+        dst[i] = (char)((c >= 32u && c <= 126u) ? c : 32u);
+        if (dst[i] != ' ')
+            n = i + 1u;
+    }
+    dst[n] = 0;
+}
+static int dpx_acc_cc(uint32_t cc, uint32_t v)   /* channel already checked by the caller (DPX_ACC_CH) */
+{
+    if (cc == 0u) { dpx_acc.mode = (uint8_t)v; dpx_acc.rx_count++; return 1; }
+    if (cc == 1u) { dpx_acc.hold = (uint8_t)v; dpx_acc.rx_count++; return 1; }
+    if (cc >= 2u && cc <= 17u) {
+        dpx_acc.name_raw[cc - 2u] = (uint8_t)v;
+        dpx_acc_trim(dpx_acc.name, dpx_acc.name_raw, DPX_ACC_NAME_LEN);
+        dpx_acc.rx_count++;
+        return 1;
+    }
+    if (cc >= 18u && cc <= 25u) {
+        dpx_acc.chord_raw[cc - 18u] = (uint8_t)v;
+        dpx_acc_trim(dpx_acc.chord, dpx_acc.chord_raw, DPX_ACC_CHORD_LEN);
+        dpx_acc.rx_count++;
+        return 1;
+    }
+    return 0;
+}
 
 static dpx_bridge_t dpx;
 static uint32_t dpx_heard;     /* bridge CCs taken since power-on, any channel watched: 0 = Logic has not answered yet */
@@ -295,6 +349,12 @@ static int dpx_bridge_cc(uint32_t cc, uint32_t v)
  * `continue`), 0 otherwise. */
 static int dpx_bridge_cc_any(uint32_t ch, uint32_t cc, uint32_t v)
 {
+    if (ch == DPX_ACC_CH)                               /* channel 8 only, fixed, regardless of dpx_bridge_channel()
+                                                         * and of whichever page is shown: the ACCORDS feed is
+                                                         * always decoded, even when the ACCORDS page is not the
+                                                         * one on screen, same as the chord box in dpx_header
+                                                         * already works for CC60/61 on channel 16 */
+        return dpx_acc_cc(cc, v);
     if (ch == 15u) {                                    /* channel 16 only, regardless of dpx_bridge_channel() */
         if (cc == 127u) {
             dpx_bridge_set_channel((v * 7u + 63u) / 127u);   /* 2026-12-25: rounded, not truncated: an 8-step
