@@ -70,6 +70,14 @@ static void dpx_disc(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint16_t c)
     }
 }
 static int32_t dpx_div(int32_t n, int32_t d) { return (n + (n >= 0 ? d / 2 : -(d / 2))) / d; }
+static int32_t dpx_tri_i32(int32_t ms, int32_t period, int32_t amp)  /* a triangle wave, -amp..+amp, period ms long */
+{
+    int32_t half = period / 2, ph = ms % period, t;
+    if (ph < 0)
+        ph += period;
+    t = ph - half;                                  /* -half..+half */
+    return dpx_div((t < 0 ? -t : t) * 2 * amp, half) - amp;
+}
 /* ph 0..16383, vnow the bend now (value - 64), speed its change since the last picture; live 0 off, 1 BEND, 2 LFO, 3 freehand */
 static void dpx_bend_graph(uint32_t ph, int32_t vnow, int32_t speed, uint32_t live)
 {
@@ -355,38 +363,82 @@ static int32_t dpx_acc_fit(const md_font_t *f, char *line, uint32_t maxw, uint32
         ;
     return sc;
 }
-static void dpx_acc_line(int32_t y, uint32_t h, const char *s, int32_t scmax)
-{
+static void dpx_acc_linew(int32_t y, uint32_t h, uint32_t maxw, const char *s, int32_t scmax)
+{                                                    /* same fit/centre as dpx_acc_line, but within a narrower maxw --
+                                                      * used for line 1 alone, to leave the smiley's corner clear */
     char b[24];
     int32_t sc, tw;
     str_cpy(b, s, sizeof b);
-    sc = dpx_acc_fit(&MD_F3, b, (uint32_t)BG_W, h, scmax);
+    sc = dpx_acc_fit(&MD_F3, b, maxw, h, scmax);
     tw = md_text_w(&MD_F3, (uint32_t)sc, b);
-    md_text(BG_X0 + (BG_W - tw) / 2, y + ((int32_t)h - MD_F3.h * sc) / 2, &MD_F3, (uint32_t)sc, b, C_INK);
+    md_text(BG_X0 + ((int32_t)maxw - tw) / 2, y + ((int32_t)h - MD_F3.h * sc) / 2, &MD_F3, (uint32_t)sc, b, C_INK);
 }
-static uint32_t dpx_acc_sig(void)
+static void dpx_acc_line(int32_t y, uint32_t h, const char *s, int32_t scmax)
 {
-    uint32_t h = str_hash(str_hash(3u, dpx_acc.name), dpx_acc.chord);
-    return dpx_mix(h, dpx_acc.mode | (uint32_t)dpx_acc.hold << 8 | (uint32_t)(dpx_acc.rx_count != 0u) << 9);
+    dpx_acc_linew(y, h, (uint32_t)BG_W, s, scmax);
+}
+/* the smiley (2027-01-01, the author: "le smiley de l'acid house, c'est LA ref") : a small fixed icon in the top
+ * right corner, clear of every line of text (line 1 is fit into a narrower width for exactly this). Animated three
+ * ways, none of them needing a rail to ride like the BEND page's car: an ambient blink every 4s so the page never
+ * looks frozen; a quick wink + a wider smile for DPX_ACC_REACT_MS each time the chord name actually changes (the
+ * one event worth an at-a-glance cue); and, only while HOLD is on, a slow side-to-side drift to show it's waiting,
+ * back to centre the moment HOLD goes off. */
+#define DPX_FACE_R 12
+#define DPX_FACE_CX (BG_W - DPX_FACE_R - 6)
+#define DPX_FACE_CY (DPX_FACE_R + 6)
+#define DPX_ACC_REACT_MS 550u
+static void dpx_acc_face(int32_t cx, int32_t cy, int32_t r, uint32_t react)
+{
+    int32_t dxe = r / 2, eye_y = -r / 4, k, mw = react ? r - 3 : r - 6, my = react ? r / 3 : r / 2;
+    uint32_t blink = !react && (fm1_ms % 4000u) < 120u, wink = react && ((fm1_ms / 120u) & 1u);
+    dpx_disc(cx, cy, r + 1, r + 1, C_INK);                        /* the ring: outline only, like the BEND car's head */
+    dpx_disc(cx, cy, r - 1, r - 1, C_BG);
+    if (blink) {
+        cv_rect(cx - dxe - 2, cy + eye_y, 4, 1, C_INK);
+        cv_rect(cx + dxe - 2, cy + eye_y, 4, 1, C_INK);
+    } else {
+        dpx_disc(cx - dxe, cy + eye_y, 1, 2, C_INK);
+        if (wink)
+            cv_rect(cx + dxe - 2, cy + eye_y, 4, 1, C_INK);
+        else
+            dpx_disc(cx + dxe, cy + eye_y, 1, 2, C_INK);
+    }
+    for (k = -mw; k <= mw; k++) {                                 /* the smile: a U, deepest in the middle, corners up */
+        int32_t dy = dpx_div(mw * mw - k * k, 2 * (mw ? mw : 1));
+        cv_rect(cx + k, cy + my + dy, 1, 2, C_INK);
+    }
 }
 static void dpx_acc_draw(void)
 {
     static const char *const MODE_NAME[3] = {"(ARRETE)", "HARMO", "ACCOMPAGNEMENT"};
+    static char last_chord[24];
+    static uint32_t react_t;
     char style[24], chord[24];
+    uint32_t react;
+    int32_t fx = DPX_FACE_CX;
     cv_begin((uint32_t)BG_W, (uint32_t)BG_H, C_BG);
     cv_oy = 0;
     if (!dpx_acc.rx_count) {
         dpx_acc_line(BG_H / 2 - 12, 24, "ATTENTE CANAL 8", 3);
+        str_cpy(last_chord, "", sizeof last_chord);
     } else {
         uint32_t mode = dpx_acc.mode > 2u ? 0u : dpx_acc.mode;
         str_cpy(style, dpx_acc.name[0] ? dpx_acc.name : "-", sizeof style);
         str_cpy(chord, dpx_acc.chord[0] ? dpx_acc.chord : "-", sizeof chord);
-        dpx_acc_line(2, 22, MODE_NAME[mode], 3);                     /* ligne 1 : moteur actif */
+        if (!str_eq(chord, last_chord)) {                         /* a genuinely new chord: the one thing worth reacting to */
+            str_cpy(last_chord, chord, sizeof last_chord);
+            react_t = fm1_ms;
+        }
+        react = fm1_ms - react_t < DPX_ACC_REACT_MS;
+        if (dpx_acc.hold)                                         /* waiting: drift a little, back to centre once HOLD lifts */
+            fx += dpx_tri_i32((int32_t)fm1_ms, 1600, DPX_FACE_R);
+        dpx_acc_linew(2, 22, (uint32_t)(BG_W - 2 * DPX_FACE_R - 10), MODE_NAME[mode], 3);  /* ligne 1 : moteur actif */
         if (mode) {
             dpx_acc_line(26, 26, style, 3);                          /* ligne 2 : banque / style */
             dpx_acc_line(54, (uint32_t)BG_H - 54 - (dpx_acc.hold ? 22u : 0u), chord, 10);  /* accord : le plus grand */
             if (dpx_acc.hold)
                 dpx_acc_line(BG_H - 22, 20, "HOLD", 3);
+            dpx_acc_face(fx, DPX_FACE_CY, DPX_FACE_R, react);
         }
     }
     cv_blit(0, BG_Y);
@@ -435,12 +487,12 @@ static void draw_dpx_bridge(void)
         return;
     }
     if (p == DPX_PG_ACCORDS) {
-        static uint32_t accsig;
-        sig = dpx_acc_sig();
-        if (all || sig != accsig) {
-            accsig = sig;
-            dpx_acc_draw();
-        }
+        static uint32_t t_acc;                      /* the smiley animates on its own (blink, HOLD drift): painted
+                                                      * at DPX_FPS like the BEND page, not only when the data changes */
+        if (!all && fm1_ms - t_acc < 1000u / DPX_FPS)
+            return;
+        t_acc = fm1_ms;
+        dpx_acc_draw();
         return;
     }
     sig = dpx.loop_len | (uint32_t)dpx.loop_start << 8;
